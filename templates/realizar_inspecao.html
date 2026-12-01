@@ -1,0 +1,615 @@
+{% extends "base.html" %}
+{% block title %}Realizar Inspeção - Inspeção SST{% endblock %}
+{% block content %}
+
+<style>
+    .sector-pill-bar {
+        overflow-x: auto;
+        white-space: nowrap;
+        -webkit-overflow-scrolling: touch;
+        scrollbar-width: none;
+    }
+    .sector-pill-bar::-webkit-scrollbar {
+        display: none;
+    }
+    .btn-resp-group .btn {
+        min-height: 44px;
+        font-weight: 600;
+    }
+    .item-card {
+        transition: border-color 0.2s ease, background-color 0.2s ease;
+        border-left: 4px solid #dee2e6;
+    }
+    .item-card.status-ok {
+        border-left-color: #198754;
+        background-color: #ffffff;
+    }
+    .item-card.status-nc {
+        border-left-color: #dc3545;
+        background-color: #fff8f8;
+    }
+    .item-card.status-na {
+        border-left-color: #6c757d;
+        background-color: #f8f9fa;
+    }
+    .foto-thumb-wrapper {
+        position: relative;
+        width: 96px;
+        height: 96px;
+        border-radius: 10px;
+        overflow: hidden;
+        border: 2px solid #dc3545;
+    }
+    .foto-thumb-wrapper img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        cursor: pointer;
+    }
+    .foto-thumb-remove {
+        position: absolute;
+        top: 2px;
+        right: 2px;
+        padding: 1px 6px;
+        font-size: 0.75rem;
+        border-radius: 6px;
+    }
+    #canvasEditorFoto {
+        max-width: 100%;
+        max-height: 62vh;
+        touch-action: none;
+        cursor: crosshair;
+        border-radius: 8px;
+        box-shadow: 0 4px 16px rgba(0,0,0,0.25);
+    }
+</style>
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <a href="{{ url_for('dashboard') }}" class="text-decoration-none small text-muted">
+        <i class="bi bi-arrow-left me-1"></i> Voltar ao Painel
+    </a>
+    <span class="badge bg-primary-subtle text-primary">RONDA IN LOCO</span>
+</div>
+
+<form method="POST" action="{{ url_for('realizar_inspecao') }}" id="formInspecao">
+
+    <!-- 1. DADOS DA INSPEÇÃO E DO AVALIADOR -->
+    <div class="card border-0 shadow-sm mb-3" style="border-radius: 14px;">
+        <div class="card-body p-3 p-md-4">
+            <h4 class="fw-bold mb-3"><i class="bi bi-clipboard2-check text-success me-2"></i>Nova Inspeção de Segurança</h4>
+
+            <div class="row g-3">
+                <div class="col-12 col-md-5">
+                    <label class="form-label fw-semibold small text-muted mb-1">Unidade Inspecionada *</label>
+                    <select name="unidade_id" class="form-select form-select-lg fw-semibold"
+                            onchange="window.location.href='{{ url_for('realizar_inspecao') }}?unidade_id=' + this.value">
+                        {% for u in unidades %}
+                            <option value="{{ u.id }}" {% if u.id == unidade_sel_id %}selected{% endif %}>{{ u.nome }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <div class="col-12 col-md-3">
+                    <label class="form-label fw-semibold small text-muted mb-1">Data da Inspeção *</label>
+                    <input type="date" name="data_inspecao" value="{{ hoje }}" class="form-control form-control-lg" required>
+                </div>
+
+                <div class="col-12 col-md-4">
+                    <label class="form-label fw-semibold small text-muted mb-1">Inspetor Responsável</label>
+                    <div class="bg-light border rounded-3 px-3 py-2">
+                        <div class="fw-bold text-dark small">{{ current_user.nome }}</div>
+                        <div class="text-muted" style="font-size: 0.78rem;">{{ current_user.cargo }} &bull; {{ current_user.email }}</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 2. BARRA FIXA DE PONTUAÇÃO E NAVEGAÇÃO RÁPIDA POR SETOR (MOBILE + PC) -->
+    <div class="card border-0 shadow-sm sticky-top mb-3" style="top: 58px; z-index: 1015; border-radius: 12px;">
+        <div class="card-body p-2 px-3">
+            <div class="d-flex justify-content-between align-items-center mb-2">
+                <div class="d-flex align-items-center gap-2">
+                    <span class="small text-muted fw-semibold">Nota Geral:</span>
+                    <span id="badgeNotaGeral" class="badge bg-success fs-6 px-3">100.0%</span>
+                </div>
+                <div class="small text-muted">
+                    <span id="contadorRespondidos" class="fw-bold text-dark">0</span>/<span id="contadorTotal">0</span> itens &bull;
+                    <span id="contadorNC" class="fw-bold text-danger">0 NC</span>
+                </div>
+            </div>
+
+            <!-- Menu horizontal deslizável dos setores -->
+            <div class="sector-pill-bar d-flex gap-2 pb-1">
+                {% for bloco in estrutura %}
+                <a href="#setor-card-{{ bloco.setor.id }}"
+                   class="btn btn-sm btn-outline-secondary rounded-pill d-inline-flex align-items-center gap-1 flex-shrink-0">
+                    <span>{{ bloco.setor.nome }}</span>
+                    <span class="badge bg-success" id="pill-nota-{{ bloco.setor.id }}">100%</span>
+                </a>
+                {% endfor %}
+            </div>
+        </div>
+    </div>
+
+    <!-- 3. SETORES, CATEGORIAS E PERGUNTAS -->
+    {% for bloco in estrutura %}
+    {% set setor = bloco.setor %}
+    <div class="card border-0 shadow-sm mb-4 setor-container" id="setor-card-{{ setor.id }}" data-setor-id="{{ setor.id }}" style="border-radius: 14px; scroll-margin-top: 155px;">
+        <div class="card-header bg-dark text-white py-3 px-3 px-md-4 d-flex justify-content-between align-items-center"
+             style="cursor: pointer; border-radius: 14px 14px 0 0;"
+             onclick="toggleCorpoInspecao({{ setor.id }})">
+            <div class="d-flex align-items-center gap-2">
+                <i class="bi bi-chevron-down" id="chev-insp-{{ setor.id }}"></i>
+                <h5 class="fw-bold mb-0">{{ setor.nome }}</h5>
+            </div>
+            <div class="d-flex align-items-center gap-2">
+                <span class="badge bg-light text-dark">{{ bloco.total_itens }} itens</span>
+                <span class="badge bg-success fs-6" id="header-nota-{{ setor.id }}">100.0%</span>
+            </div>
+        </div>
+
+        <div class="card-body p-3 p-md-4" id="body-insp-{{ setor.id }}">
+            {% for cat in bloco.categorias %}
+            <div class="mb-4">
+                <div class="d-flex align-items-center gap-2 mb-2 pb-1 border-bottom">
+                    <i class="bi bi-tag-fill text-primary"></i>
+                    <h6 class="fw-bold text-primary text-uppercase mb-0 small">{{ cat.nome }}</h6>
+                </div>
+
+                <div class="d-flex flex-column gap-3">
+                    {% for p in cat.perguntas %}
+                    <div class="card border shadow-none item-card" id="card-item-{{ p.id }}"
+                         data-pergunta-id="{{ p.id }}"
+                         data-setor-id="{{ setor.id }}"
+                         data-peso="{{ p.peso }}"
+                         data-conforme="{{ p.resposta_conforme }}">
+                        <div class="card-body p-3">
+                            <div class="row g-3 align-items-center">
+                                <!-- Texto do Apontamento -->
+                                <div class="col-12 col-lg-7">
+                                    <div class="d-flex align-items-center gap-2 mb-1">
+                                        <span class="badge bg-secondary-subtle text-dark">Peso {{ p.peso }}</span>
+                                        <span class="text-muted" style="font-size: 0.75rem;">
+                                            Conforme: <strong>{{ 'SIM' if p.resposta_conforme == 'SIM' else 'NÃO' }}</strong>
+                                        </span>
+                                    </div>
+                                    <p class="fw-semibold text-dark mb-0">{{ p.texto }}</p>
+                                </div>
+
+                                <!-- Botões Grandes de Resposta (Touch Friendly) -->
+                                <div class="col-12 col-lg-5">
+                                    <div class="btn-group w-100 btn-resp-group" role="group">
+                                        <input type="radio" class="btn-check" name="resp_{{ p.id }}" id="sim_{{ p.id }}" value="SIM"
+                                               onchange="avaliarItem({{ p.id }})">
+                                        <label class="btn btn-outline-success" for="sim_{{ p.id }}">SIM</label>
+
+                                        <input type="radio" class="btn-check" name="resp_{{ p.id }}" id="nao_{{ p.id }}" value="NAO"
+                                               onchange="avaliarItem({{ p.id }})">
+                                        <label class="btn btn-outline-danger" for="nao_{{ p.id }}">NÃO</label>
+
+                                        <input type="radio" class="btn-check" name="resp_{{ p.id }}" id="na_{{ p.id }}" value="NA"
+                                               onchange="avaliarItem({{ p.id }})">
+                                        <label class="btn btn-outline-secondary" for="na_{{ p.id }}">N/A</label>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- ÁREA DE NÃO CONFORMIDADE (Abre automaticamente quando fora do padrão) -->
+                            <div id="box-nc-{{ p.id }}" class="mt-3 pt-3 border-top border-danger-subtle d-none">
+                                <div class="d-flex align-items-center gap-2 text-danger fw-bold small mb-2">
+                                    <i class="bi bi-exclamation-triangle-fill"></i>
+                                    <span>APONTAMENTO DE NÃO CONFORMIDADE</span>
+                                </div>
+
+                                <div class="mb-2">
+                                    <textarea name="obs_{{ p.id }}" rows="2" class="form-control border-danger-subtle"
+                                              placeholder="Descreva o apontamento encontrado no local (opcional, mas recomendado)..."></textarea>
+                                </div>
+
+                                <!-- Botão para Fotografar / Anexar Foto + Miniaturas -->
+                                <div class="d-flex flex-wrap align-items-center gap-2">
+                                    <label class="btn btn-sm btn-outline-danger fw-semibold mb-0">
+                                        <i class="bi bi-camera-fill me-1"></i> Adicionar Foto (Marcar Erro)
+                                        <input type="file" accept="image/*" capture="environment" class="d-none"
+                                               onchange="abrirEditorFoto(this, {{ p.id }})">
+                                    </label>
+                                    <small class="text-muted">Opcional &bull; Você pode incluir várias fotos e circular em vermelho.</small>
+                                </div>
+
+                                <!-- Container onde ficam as fotos marcadas e os inputs hidden base64 -->
+                                <div id="galeria-item-{{ p.id }}" class="d-flex flex-wrap gap-2 mt-2"></div>
+                            </div>
+                        </div>
+                    </div>
+                    {% endfor %}
+                </div>
+            </div>
+            {% endfor %}
+
+            <!-- Comentário Geral do Setor -->
+            <div class="bg-light p-3 rounded-3 border mt-3">
+                <label class="form-label fw-semibold small text-muted mb-1">
+                    <i class="bi bi-chat-left-text me-1"></i> Comentários / Observações do Setor ({{ setor.nome }})
+                </label>
+                <textarea name="comentario_setor_{{ setor.id }}" rows="2" class="form-control"
+                          placeholder="Registre observações gerais deste setor..."></textarea>
+            </div>
+        </div>
+    </div>
+    {% else %}
+    <div class="alert alert-warning">
+        Nenhum setor ou item ativo configurado para esta unidade. Verifique o módulo <strong>Configurar Formulário</strong>.
+    </div>
+    {% endfor %}
+
+    <!-- 4. OBSERVAÇÕES GERAIS E FINALIZAÇÃO -->
+    {% if estrutura %}
+    <div class="card border-0 shadow-sm mb-5" style="border-radius: 14px;">
+        <div class="card-body p-3 p-md-4">
+            <h5 class="fw-bold mb-2">Considerações Finais da Inspeção</h5>
+            <textarea name="observacoes_gerais" rows="3" class="form-control mb-4"
+                      placeholder="Resumo geral da ronda, pontos positivos ou recomendações imediatas para a equipe da unidade..."></textarea>
+
+            <div class="d-grid d-md-flex justify-content-md-end gap-2">
+                <a href="{{ url_for('dashboard') }}" class="btn btn-outline-secondary btn-lg">Cancelar</a>
+                <button type="submit" class="btn btn-success btn-lg fw-bold px-5">
+                    <i class="bi bi-check2-circle me-2"></i> Finalizar e Salvar Inspeção
+                </button>
+            </div>
+        </div>
+    </div>
+    {% endif %}
+</form>
+
+<!-- ========================================================================= -->
+<!-- MODAL: EDITOR VISUAL DE FOTO (CIRCULAR DE VERMELHO COM DEDO OU MOUSE)     -->
+<!-- ========================================================================= -->
+<div class="modal fade" id="modalEditorFoto" data-bs-backdrop="static" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content border-0 shadow-lg" style="border-radius: 16px;">
+            <div class="modal-header bg-dark text-white">
+                <h6 class="modal-title fw-bold">
+                    <i class="bi bi-circle text-danger me-2"></i>Destacar Irregularidade na Foto
+                </h6>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body bg-secondary-subtle text-center p-3">
+                <div class="btn-group mb-2 shadow-sm" role="group">
+                    <button type="button" id="btnFerramentaCirculo" class="btn btn-sm btn-danger fw-semibold" onclick="selecionarFerramenta('circulo')">
+                        <i class="bi bi-circle me-1"></i> Círculo Vermelho
+                    </button>
+                    <button type="button" id="btnFerramentaLivre" class="btn btn-sm btn-outline-danger bg-white fw-semibold" onclick="selecionarFerramenta('livre')">
+                        <i class="bi bi-pencil me-1"></i> Traço Livre
+                    </button>
+                    <button type="button" class="btn btn-sm btn-outline-dark bg-white" onclick="desfazerMarca()">
+                        <i class="bi bi-arrow-counterclockwise me-1"></i> Desfazer
+                    </button>
+                    <button type="button" class="btn btn-sm btn-outline-dark bg-white" onclick="limparMarcas()">
+                        <i class="bi bi-eraser me-1"></i> Limpar
+                    </button>
+                </div>
+                <p class="small text-muted mb-2">Arraste o dedo ou o mouse sobre a imagem para circular o ponto da não conformidade.</p>
+
+                <div class="d-flex justify-content-center align-items-center">
+                    <canvas id="canvasEditorFoto"></canvas>
+                </div>
+            </div>
+            <div class="modal-footer bg-light justify-content-between">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Descartar Foto</button>
+                <button type="button" class="btn btn-success fw-bold px-4" onclick="confirmarFotoMarcada()">
+                    <i class="bi bi-check-lg me-1"></i> Confirmar e Anexar Foto
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+// =========================================================================
+// CÁLCULO EM TEMPO REAL DA PONTUAÇÃO E EXIBIÇÃO DO PAINEL DE APONTAMENTO
+// =========================================================================
+document.addEventListener('DOMContentLoaded', () => {
+    const totalItens = document.querySelectorAll('.item-card').length;
+    document.getElementById('contadorTotal').textContent = totalItens;
+});
+
+function toggleCorpoInspecao(setorId) {
+    const body = document.getElementById(`body-insp-${setorId}`);
+    const chev = document.getElementById(`chev-insp-${setorId}`);
+    const oculto = body.classList.toggle('d-none');
+    chev.classList.toggle('bi-chevron-down', !oculto);
+    chev.classList.toggle('bi-chevron-right', oculto);
+}
+
+function avaliarItem(perguntaId) {
+    const card = document.getElementById(`card-item-${perguntaId}`);
+    const gabarito = card.dataset.conforme;
+    const selecionado = document.querySelector(`input[name="resp_${perguntaId}"]:checked`);
+    const boxNC = document.getElementById(`box-nc-${perguntaId}`);
+
+    card.classList.remove('status-ok', 'status-nc', 'status-na');
+    if (!selecionado) return;
+
+    const val = selecionado.value;
+    if (val === 'NA') {
+        card.classList.add('status-na');
+        boxNC.classList.add('d-none');
+    } else if (val === gabarito) {
+        card.classList.add('status-ok');
+        boxNC.classList.add('d-none');
+    } else {
+        card.classList.add('status-nc');
+        boxNC.classList.remove('d-none');
+    }
+
+    recalcularNotas();
+}
+
+function recalcularNotas() {
+    let possiveisGeral = 0;
+    let obtidosGeral = 0;
+    let respondidos = 0;
+    let totalNC = 0;
+
+    document.querySelectorAll('.setor-container').forEach(setorEl => {
+        const setorId = setorEl.dataset.setorId;
+        let possiveisSetor = 0;
+        let obtidosSetor = 0;
+
+        setorEl.querySelectorAll('.item-card').forEach(card => {
+            const pid = card.dataset.perguntaId;
+            const peso = parseInt(card.dataset.peso, 10);
+            const gabarito = card.dataset.conforme;
+            const sel = document.querySelector(`input[name="resp_${pid}"]:checked`);
+
+            if (sel) {
+                respondidos++;
+                if (sel.value !== 'NA') {
+                    possiveisSetor += peso;
+                    possiveisGeral += peso;
+                    if (sel.value === gabarito) {
+                        obtidosSetor += peso;
+                        obtidosGeral += peso;
+                    } else {
+                        totalNC++;
+                    }
+                }
+            }
+        });
+
+        const notaSetor = possiveisSetor > 0 ? (obtidosSetor / possiveisSetor) * 100 : 100.0;
+        const corSetor = notaSetor >= 90 ? 'bg-success' : (notaSetor >= 75 ? 'bg-warning text-dark' : 'bg-danger');
+
+        const badgeHeader = document.getElementById(`header-nota-${setorId}`);
+        const badgePill = document.getElementById(`pill-nota-${setorId}`);
+
+        if (badgeHeader) {
+            badgeHeader.className = `badge fs-6 ${corSetor}`;
+            badgeHeader.textContent = `${notaSetor.toFixed(1)}%`;
+        }
+        if (badgePill) {
+            badgePill.className = `badge ${corSetor}`;
+            badgePill.textContent = `${notaSetor.toFixed(0)}%`;
+        }
+    });
+
+    const notaGeral = possiveisGeral > 0 ? (obtidosGeral / possiveisGeral) * 100 : 100.0;
+    const badgeGeral = document.getElementById('badgeNotaGeral');
+    const corGeral = notaGeral >= 90 ? 'bg-success' : (notaGeral >= 75 ? 'bg-warning text-dark' : 'bg-danger');
+
+    badgeGeral.className = `badge fs-6 px-3 ${corGeral}`;
+    badgeGeral.textContent = `${notaGeral.toFixed(1)}%`;
+
+    document.getElementById('contadorRespondidos').textContent = respondidos;
+    document.getElementById('contadorNC').textContent = `${totalNC} NC`;
+}
+
+// =========================================================================
+// EDITOR DE FOTO COM MARCAÇÃO EM VERMELHO (TOUCH + MOUSE)
+// =========================================================================
+let itemAtualFotoId = null;
+let imgBaseEditor = null;
+let ferramentaAtual = 'circulo'; // 'circulo' | 'livre'
+let desenhando = false;
+let inicioX = 0, inicioY = 0;
+let acoesDesenho = []; // histórico para desfazer
+let tracoAtual = null;
+
+const canvas = document.getElementById('canvasEditorFoto');
+const ctx = canvas.getContext('2d');
+let modalEditorInstance = null;
+
+function selecionarFerramenta(tipo) {
+    ferramentaAtual = tipo;
+    const btnCirc = document.getElementById('btnFerramentaCirculo');
+    const btnLivre = document.getElementById('btnFerramentaLivre');
+    if (tipo === 'circulo') {
+        btnCirc.className = 'btn btn-sm btn-danger fw-semibold';
+        btnLivre.className = 'btn btn-sm btn-outline-danger bg-white fw-semibold';
+    } else {
+        btnLivre.className = 'btn btn-sm btn-danger fw-semibold';
+        btnCirc.className = 'btn btn-sm btn-outline-danger bg-white fw-semibold';
+    }
+}
+
+function abrirEditorFoto(inputEl, perguntaId) {
+    if (!inputEl.files || !inputEl.files[0]) return;
+    itemAtualFotoId = perguntaId;
+    const file = inputEl.files[0];
+    const reader = new FileReader();
+
+    reader.onload = function(e) {
+        carregarImagemNoCanvas(e.target.result);
+        inputEl.value = ''; // permite selecionar outra foto depois
+    };
+    reader.readAsDataURL(file);
+}
+
+function carregarImagemNoCanvas(dataUrl) {
+    const img = new Image();
+    img.onload = function() {
+        // Redimensiona mantendo proporção (máx 1024px) para leveza e nitidez
+        const maxW = 1024;
+        let w = img.width;
+        let h = img.height;
+        if (w > maxW) {
+            h = Math.round((h * maxW) / w);
+            w = maxW;
+        }
+        canvas.width = w;
+        canvas.height = h;
+        imgBaseEditor = img;
+        acoesDesenho = [];
+        redesenharCanvas();
+
+        if (!modalEditorInstance) {
+            modalEditorInstance = new bootstrap.Modal(document.getElementById('modalEditorFoto'));
+        }
+        modalEditorInstance.show();
+    };
+    img.src = dataUrl;
+}
+
+function obterCoordenadas(evt) {
+    const rect = canvas.getBoundingClientRect();
+    const scaleX = canvas.width / rect.width;
+    const scaleY = canvas.height / rect.height;
+    const clientX = evt.touches ? evt.touches[0].clientX : evt.clientX;
+    const clientY = evt.touches ? evt.touches[0].clientY : evt.clientY;
+    return {
+        x: (clientX - rect.left) * scaleX,
+        y: (clientY - rect.top) * scaleY
+    };
+}
+
+function iniciarDesenho(evt) {
+    evt.preventDefault();
+    desenhando = true;
+    const pos = obterCoordenadas(evt);
+    inicioX = pos.x;
+    inicioY = pos.y;
+    if (ferramentaAtual === 'livre') {
+        tracoAtual = { tipo: 'livre', pontos: [pos] };
+    }
+}
+
+function moverDesenho(evt) {
+    if (!desenhando) return;
+    evt.preventDefault();
+    const pos = obterCoordenadas(evt);
+
+    if (ferramentaAtual === 'circulo') {
+        redesenharCanvas();
+        desenharElipse(inicioX, inicioY, pos.x, pos.y);
+    } else if (ferramentaAtual === 'livre' && tracoAtual) {
+        tracoAtual.pontos.push(pos);
+        redesenharCanvas();
+        desenharTracoLivre(tracoAtual.pontos);
+    }
+}
+
+function finalizarDesenho(evt) {
+    if (!desenhando) return;
+    desenhando = false;
+
+    if (ferramentaAtual === 'circulo') {
+        const pos = evt.changedTouches ? obterCoordenadas({ touches: evt.changedTouches }) : obterCoordenadas(evt);
+        if (Math.abs(pos.x - inicioX) > 5 || Math.abs(pos.y - inicioY) > 5) {
+            acoesDesenho.push({ tipo: 'circulo', x1: inicioX, y1: inicioY, x2: pos.x, y2: pos.y });
+        }
+    } else if (ferramentaAtual === 'livre' && tracoAtual) {
+        acoesDesenho.push(tracoAtual);
+        tracoAtual = null;
+    }
+    redesenharCanvas();
+}
+
+function desenharElipse(x1, y1, x2, y2) {
+    const cx = (x1 + x2) / 2;
+    const cy = (y1 + y2) / 2;
+    const rx = Math.abs(x2 - x1) / 2;
+    const ry = Math.abs(y2 - y1) / 2;
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, rx, ry, 0, 0, 2 * Math.PI);
+    ctx.lineWidth = Math.max(5, canvas.width * 0.008);
+    ctx.strokeStyle = '#ff1e1e';
+    ctx.shadowColor = 'rgba(0,0,0,0.45)';
+    ctx.shadowBlur = 4;
+    ctx.stroke();
+    ctx.restore();
+}
+
+function desenharTracoLivre(pontos) {
+    if (pontos.length < 2) return;
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(pontos[0].x, pontos[0].y);
+    for (let i = 1; i < pontos.length; i++) {
+        ctx.lineTo(pontos[i].x, pontos[i].y);
+    }
+    ctx.lineWidth = Math.max(5, canvas.width * 0.008);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = '#ff1e1e';
+    ctx.stroke();
+    ctx.restore();
+}
+
+function redesenharCanvas() {
+    if (!imgBaseEditor) return;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(imgBaseEditor, 0, 0, canvas.width, canvas.height);
+    acoesDesenho.forEach(acao => {
+        if (acao.tipo === 'circulo') {
+            desenharElipse(acao.x1, acao.y1, acao.x2, acao.y2);
+        } else if (acao.tipo === 'livre') {
+            desenharTracoLivre(acao.pontos);
+        }
+    });
+}
+
+function desfazerMarca() {
+    acoesDesenho.pop();
+    redesenharCanvas();
+}
+
+function limparMarcas() {
+    acoesDesenho = [];
+    redesenharCanvas();
+}
+
+canvas.addEventListener('mousedown', iniciarDesenho);
+canvas.addEventListener('mousemove', moverDesenho);
+canvas.addEventListener('mouseup', finalizarDesenho);
+canvas.addEventListener('touchstart', iniciarDesenho, { passive: false });
+canvas.addEventListener('touchmove', moverDesenho, { passive: false });
+canvas.addEventListener('touchend', finalizarDesenho, { passive: false });
+
+function confirmarFotoMarcada() {
+    if (!itemAtualFotoId) return;
+    const dataUrlFinal = canvas.toDataURL('image/jpeg', 0.85);
+    const galeria = document.getElementById(`galeria-item-${itemAtualFotoId}`);
+
+    const wrapper = document.createElement('div');
+    wrapper.className = 'foto-thumb-wrapper shadow-sm';
+    wrapper.innerHTML = `
+        <img src="${dataUrlFinal}" alt="Evidência" title="Clique para ampliar">
+        <button type="button" class="btn btn-danger foto-thumb-remove" onclick="this.parentElement.remove()" title="Remover foto">
+            <i class="bi bi-x-lg"></i>
+        </button>
+        <input type="hidden" name="fotos_item_${itemAtualFotoId}[]" value="${dataUrlFinal}">
+    `;
+    galeria.appendChild(wrapper);
+
+    if (modalEditorInstance) {
+        modalEditorInstance.hide();
+    }
+}
+</script>
+{% endblock %}

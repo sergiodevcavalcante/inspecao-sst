@@ -1,0 +1,420 @@
+{% extends "base.html" %}
+{% block title %}Gestão de Usuários - Inspeção SST{% endblock %}
+{% block content %}
+
+<div class="d-flex flex-column flex-sm-row justify-content-between align-items-start align-items-sm-center gap-3 mb-4">
+    <div>
+        <a href="{{ url_for('dashboard') }}" class="text-decoration-none small text-muted">
+            <i class="bi bi-arrow-left me-1"></i> Voltar ao Painel
+        </a>
+        <h3 class="fw-bold mb-0 mt-1">Gestão de Usuários e Permissões</h3>
+        <small class="text-muted">Controle de cargos, vínculo com unidades e flags de acesso por módulo.</small>
+    </div>
+    <button type="button" class="btn btn-primary fw-semibold" data-bs-toggle="modal" data-bs-target="#modalNovoUsuario">
+        <i class="bi bi-person-plus me-1"></i> Incluir Usuário
+    </button>
+</div>
+
+<!-- Tabela de Usuários -->
+<div class="card border-0 shadow-sm" style="border-radius: 14px;">
+    <div class="card-body p-0">
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th class="ps-4">Usuário / Cargo</th>
+                        <th>Vínculo e Unidades</th>
+                        <th>Módulos Liberados (Flags)</th>
+                        <th class="text-center">Status</th>
+                        <th class="text-end pe-4">Ações</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for u in usuarios %}
+                    <tr class="{% if not u.ativo %}table-light text-muted{% endif %}">
+                        <td class="ps-4">
+                            <div class="fw-bold">
+                                {{ u.nome }}
+                                {% if u.is_admin %}
+                                    <span class="badge bg-danger ms-1">Admin</span>
+                                {% endif %}
+                            </div>
+                            <div class="small text-muted">{{ u.email }}</div>
+                            <span class="badge bg-secondary-subtle text-dark mt-1">{{ u.cargo }}</span>
+                        </td>
+                        <td>
+                            <div class="mb-1">
+                                {% if u.tipo_vinculo == 'responsavel' %}
+                                    <span class="badge bg-primary-subtle text-primary">
+                                        <i class="bi bi-shield-check me-1"></i>Responsável
+                                    </span>
+                                {% else %}
+                                    <span class="badge bg-info-subtle text-info">
+                                        <i class="bi bi-eye me-1"></i>Acompanhamento
+                                    </span>
+                                {% endif %}
+                            </div>
+                            <div class="small">
+                                {% if u.is_admin or u.ver_todas_unidades %}
+                                    <strong class="text-success"><i class="bi bi-globe2 me-1"></i>Todas as Unidades</strong>
+                                {% elif u.unidades_vinculadas %}
+                                    {% for un in u.unidades_vinculadas %}
+                                        <span class="badge bg-light text-dark border mb-1">{{ un.nome }}</span>
+                                    {% endfor %}
+                                {% else %}
+                                    <span class="text-danger fst-italic">Nenhuma unidade vinculada</span>
+                                {% endif %}
+                            </div>
+                        </td>
+                        <td>
+                            <div class="d-flex flex-wrap gap-1" style="max-width: 280px;">
+                                {% if u.pode_inspecionar %}
+                                    <span class="badge bg-success-subtle text-success">Realizar Inspeção</span>
+                                {% endif %}
+                                {% if u.is_admin or u.acesso_unidades %}
+                                    <span class="badge bg-primary-subtle text-primary">Unidades</span>
+                                {% endif %}
+                                {% if u.is_admin or u.acesso_formulario %}
+                                    <span class="badge bg-warning-subtle text-dark">Formulário</span>
+                                {% endif %}
+                                {% if u.is_admin or u.acesso_relatorios %}
+                                    <span class="badge bg-info-subtle text-info">Relatórios</span>
+                                {% endif %}
+                                {% if u.is_admin or u.acesso_configuracoes %}
+                                    <span class="badge bg-secondary-subtle text-secondary">Configurações</span>
+                                {% endif %}
+                            </div>
+                        </td>
+                        <td class="text-center">
+                            {% if u.ativo %}
+                                <span class="badge bg-success-subtle text-success px-3 py-2">Ativo</span>
+                            {% else %}
+                                <span class="badge bg-secondary-subtle text-secondary px-3 py-2">Inativo</span>
+                            {% endif %}
+                        </td>
+                        <td class="text-end pe-4">
+                            <div class="d-inline-flex gap-2">
+                                <button type="button"
+                                        class="btn btn-sm btn-outline-primary"
+                                        data-bs-toggle="modal"
+                                        data-bs-target="#modalEditarUsuario{{ u.id }}">
+                                    <i class="bi bi-pencil-square me-1"></i> Editar
+                                </button>
+
+                                <form method="POST" action="{{ url_for('toggle_usuario', user_id=u.id) }}" class="d-inline">
+                                    {% if u.ativo %}
+                                        <button type="submit" class="btn btn-sm btn-outline-danger" {% if u.id == current_user.id %}disabled{% endif %}>
+                                            <i class="bi bi-slash-circle me-1"></i> Desativar
+                                        </button>
+                                    {% else %}
+                                        <button type="submit" class="btn btn-sm btn-outline-success">
+                                            <i class="bi bi-check-circle me-1"></i> Ativar
+                                        </button>
+                                    {% endif %}
+                                </form>
+                            </div>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<!-- MODAL: NOVO USUÁRIO -->
+<div class="modal fade" id="modalNovoUsuario" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content border-0 shadow" style="border-radius: 14px;">
+            <form method="POST" action="{{ url_for('gestao_usuarios') }}" class="d-flex flex-column overflow-hidden">
+                <div class="modal-header">
+                    <h5 class="modal-title fw-bold"><i class="bi bi-person-plus text-primary me-2"></i>Incluir Usuário</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body p-4">
+                    <!-- Dados Básicos -->
+                    <h6 class="fw-bold text-primary small text-uppercase mb-3">1. Identificação e Cargo</h6>
+                    <div class="row g-3 mb-4">
+                        <div class="col-12 col-md-6">
+                            <label class="form-label fw-semibold">Nome Completo *</label>
+                            <input type="text" name="nome" class="form-control" required>
+                        </div>
+                        <div class="col-12 col-md-6">
+                            <label class="form-label fw-semibold">E-mail (Login) *</label>
+                            <input type="email" name="email" class="form-control" required>
+                        </div>
+                        <div class="col-12 col-md-4">
+                            <label class="form-label fw-semibold">Senha Inicial *</label>
+                            <input type="password" name="senha" class="form-control" required>
+                        </div>
+                        <div class="col-12 col-md-4">
+                            <label class="form-label fw-semibold">Cargo *</label>
+                            <select name="cargo" class="form-select" onchange="ajustarSugestaoCargo(this, 'novo')">
+                                {% for c in cargos %}
+                                    <option value="{{ c }}">{{ c }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="col-12 col-md-4">
+                            <label class="form-label fw-semibold">Tipo de Vínculo *</label>
+                            <select name="tipo_vinculo" class="form-select">
+                                <option value="responsavel">Responsável por Unidade(s)</option>
+                                <option value="acompanhamento">Acompanhamento (Visualização)</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <!-- Escopo de Unidades -->
+                    <h6 class="fw-bold text-primary small text-uppercase mb-2">2. Escopo de Unidades</h6>
+                    <div class="bg-light p-3 rounded-3 border mb-4">
+                        <div class="form-check form-switch mb-3">
+                            <input class="form-check-input" type="checkbox" name="ver_todas_unidades" id="verTodasNovo" onchange="toggleListaUnidades(this, 'boxUnidadesNovo')">
+                            <label class="form-check-label fw-semibold" for="verTodasNovo">
+                                Pode visualizar todas as unidades (Ex.: Diretoria / Corporativo)
+                            </label>
+                        </div>
+
+                        <div id="boxUnidadesNovo">
+                            <label class="form-label small text-muted mb-2">Ou selecione as unidades vinculadas a este usuário:</label>
+                            <div class="row g-2">
+                                {% for un in unidades %}
+                                <div class="col-12 col-sm-6 col-md-4">
+                                    <div class="form-check bg-white p-2 ps-4 rounded border">
+                                        <input class="form-check-input" type="checkbox" name="unidades_ids[]" value="{{ un.id }}" id="unNovo{{ un.id }}">
+                                        <label class="form-check-label small fw-semibold" for="unNovo{{ un.id }}">{{ un.nome }}</label>
+                                    </div>
+                                </div>
+                                {% endfor %}
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Flags de Módulos -->
+                    <h6 class="fw-bold text-primary small text-uppercase mb-2">3. Flags de Acesso aos Módulos</h6>
+                    <div class="bg-light p-3 rounded-3 border">
+                        <div class="row g-2">
+                            <div class="col-12 col-md-6">
+                                <div class="form-check form-switch">
+                                    <input class="form-check-input" type="checkbox" name="pode_realizar_inspecao" id="flagInspNovo" checked>
+                                    <label class="form-check-label fw-semibold text-success" for="flagInspNovo">
+                                        <i class="bi bi-clipboard2-check me-1"></i> Realizar Inspeção
+                                    </label>
+                                </div>
+                            </div>
+                            <div class="col-12 col-md-6">
+                                <div class="form-check form-switch">
+                                    <input class="form-check-input" type="checkbox" name="acesso_relatorios" id="flagRelNovo" checked>
+                                    <label class="form-check-label" for="flagRelNovo">
+                                        <i class="bi bi-bar-chart-line me-1"></i> Relatórios
+                                    </label>
+                                </div>
+                            </div>
+                            <div class="col-12 col-md-6">
+                                <div class="form-check form-switch">
+                                    <input class="form-check-input" type="checkbox" name="acesso_unidades" id="flagUnidNovo">
+                                    <label class="form-check-label" for="flagUnidNovo">
+                                        <i class="bi bi-building me-1"></i> Unidades (Gráficos/Histórico)
+                                    </label>
+                                </div>
+                            </div>
+                            <div class="col-12 col-md-6">
+                                <div class="form-check form-switch">
+                                    <input class="form-check-input" type="checkbox" name="acesso_formulario" id="flagFormNovo">
+                                    <label class="form-check-label" for="flagFormNovo">
+                                        <i class="bi bi-ui-checks-grid me-1"></i> Configurar Formulário
+                                    </label>
+                                </div>
+                            </div>
+                            <div class="col-12 col-md-6">
+                                <div class="form-check form-switch">
+                                    <input class="form-check-input" type="checkbox" name="acesso_configuracoes" id="flagConfNovo" checked>
+                                    <label class="form-check-label" for="flagConfNovo">
+                                        <i class="bi bi-gear me-1"></i> Configurações (Perfil/Senha)
+                                    </label>
+                                </div>
+                            </div>
+                            <div class="col-12 col-md-6">
+                                <div class="form-check form-switch">
+                                    <input class="form-check-input" type="checkbox" name="is_admin" id="flagAdminNovo">
+                                    <label class="form-check-label fw-bold text-danger" for="flagAdminNovo">
+                                        <i class="bi bi-shield-lock me-1"></i> Administrador (Gerencia Usuários)
+                                    </label>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer bg-light">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="submit" class="btn btn-primary fw-semibold">Salvar Usuário</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- MODAIS: EDITAR USUÁRIO -->
+{% for u in usuarios %}
+{% set ids_vinc = u.unidades_vinculadas|map(attribute='id')|list %}
+<div class="modal fade" id="modalEditarUsuario{{ u.id }}" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content border-0 shadow" style="border-radius: 14px;">
+            <form method="POST" action="{{ url_for('editar_usuario', user_id=u.id) }}" class="d-flex flex-column overflow-hidden">
+                <div class="modal-header">
+                    <h5 class="modal-title fw-bold"><i class="bi bi-pencil-square text-primary me-2"></i>Editar Usuário — {{ u.nome }}</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body p-4">
+                    <h6 class="fw-bold text-primary small text-uppercase mb-3">1. Identificação e Cargo</h6>
+                    <div class="row g-3 mb-4">
+                        <div class="col-12 col-md-6">
+                            <label class="form-label fw-semibold">Nome Completo *</label>
+                            <input type="text" name="nome" value="{{ u.nome }}" class="form-control" required>
+                        </div>
+                        <div class="col-12 col-md-6">
+                            <label class="form-label fw-semibold">E-mail (Login) *</label>
+                            <input type="email" name="email" value="{{ u.email }}" class="form-control" required>
+                        </div>
+                        <div class="col-12 col-md-4">
+                            <label class="form-label fw-semibold">Nova Senha <small class="text-muted fw-normal">(opcional)</small></label>
+                            <input type="password" name="senha" class="form-control" placeholder="Manter atual">
+                        </div>
+                        <div class="col-12 col-md-4">
+                            <label class="form-label fw-semibold">Cargo *</label>
+                            <select name="cargo" class="form-select">
+                                {% for c in cargos %}
+                                    <option value="{{ c }}" {% if u.cargo == c %}selected{% endif %}>{{ c }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="col-12 col-md-4">
+                            <label class="form-label fw-semibold">Tipo de Vínculo *</label>
+                            <select name="tipo_vinculo" class="form-select">
+                                <option value="responsavel" {% if u.tipo_vinculo == 'responsavel' %}selected{% endif %}>Responsável por Unidade(s)</option>
+                                <option value="acompanhamento" {% if u.tipo_vinculo == 'acompanhamento' %}selected{% endif %}>Acompanhamento (Visualização)</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <h6 class="fw-bold text-primary small text-uppercase mb-2">2. Escopo de Unidades</h6>
+                    <div class="bg-light p-3 rounded-3 border mb-4">
+                        <div class="form-check form-switch mb-3">
+                            <input class="form-check-input" type="checkbox" name="ver_todas_unidades" id="verTodasEdit{{ u.id }}"
+                                   {% if u.ver_todas_unidades or u.is_admin %}checked{% endif %}
+                                   onchange="toggleListaUnidades(this, 'boxUnidadesEdit{{ u.id }}')">
+                            <label class="form-check-label fw-semibold" for="verTodasEdit{{ u.id }}">
+                                Pode visualizar todas as unidades
+                            </label>
+                        </div>
+
+                        <div id="boxUnidadesEdit{{ u.id }}" class="{% if u.ver_todas_unidades or u.is_admin %}d-none{% endif %}">
+                            <label class="form-label small text-muted mb-2">Unidades vinculadas a este usuário:</label>
+                            <div class="row g-2">
+                                {% for un in unidades %}
+                                <div class="col-12 col-sm-6 col-md-4">
+                                    <div class="form-check bg-white p-2 ps-4 rounded border">
+                                        <input class="form-check-input" type="checkbox" name="unidades_ids[]" value="{{ un.id }}"
+                                               id="unEdit{{ u.id }}_{{ un.id }}" {% if un.id in ids_vinc %}checked{% endif %}>
+                                        <label class="form-check-label small fw-semibold" for="unEdit{{ u.id }}_{{ un.id }}">{{ un.nome }}</label>
+                                    </div>
+                                </div>
+                                {% endfor %}
+                            </div>
+                        </div>
+                    </div>
+
+                    <h6 class="fw-bold text-primary small text-uppercase mb-2">3. Flags de Acesso aos Módulos</h6>
+                    <div class="bg-light p-3 rounded-3 border">
+                        <div class="row g-2">
+                            <div class="col-12 col-md-6">
+                                <div class="form-check form-switch">
+                                    <input class="form-check-input" type="checkbox" name="pode_realizar_inspecao" id="flagInspEdit{{ u.id }}" {% if u.pode_inspecionar %}checked{% endif %}>
+                                    <label class="form-check-label fw-semibold text-success" for="flagInspEdit{{ u.id }}">
+                                        <i class="bi bi-clipboard2-check me-1"></i> Realizar Inspeção
+                                    </label>
+                                </div>
+                            </div>
+                            <div class="col-12 col-md-6">
+                                <div class="form-check form-switch">
+                                    <input class="form-check-input" type="checkbox" name="acesso_relatorios" id="flagRelEdit{{ u.id }}" {% if u.acesso_relatorios or u.is_admin %}checked{% endif %}>
+                                    <label class="form-check-label" for="flagRelEdit{{ u.id }}">
+                                        <i class="bi bi-bar-chart-line me-1"></i> Relatórios
+                                    </label>
+                                </div>
+                            </div>
+                            <div class="col-12 col-md-6">
+                                <div class="form-check form-switch">
+                                    <input class="form-check-input" type="checkbox" name="acesso_unidades" id="flagUnidEdit{{ u.id }}" {% if u.acesso_unidades or u.is_admin %}checked{% endif %}>
+                                    <label class="form-check-label" for="flagUnidEdit{{ u.id }}">
+                                        <i class="bi bi-building me-1"></i> Unidades (Gráficos/Histórico)
+                                    </label>
+                                </div>
+                            </div>
+                            <div class="col-12 col-md-6">
+                                <div class="form-check form-switch">
+                                    <input class="form-check-input" type="checkbox" name="acesso_formulario" id="flagFormEdit{{ u.id }}" {% if u.acesso_formulario or u.is_admin %}checked{% endif %}>
+                                    <label class="form-check-label" for="flagFormEdit{{ u.id }}">
+                                        <i class="bi bi-ui-checks-grid me-1"></i> Configurar Formulário
+                                    </label>
+                                </div>
+                            </div>
+                            <div class="col-12 col-md-6">
+                                <div class="form-check form-switch">
+                                    <input class="form-check-input" type="checkbox" name="acesso_configuracoes" id="flagConfEdit{{ u.id }}" {% if u.acesso_configuracoes or u.is_admin %}checked{% endif %}>
+                                    <label class="form-check-label" for="flagConfEdit{{ u.id }}">
+                                        <i class="bi bi-gear me-1"></i> Configurações (Perfil/Senha)
+                                    </label>
+                                </div>
+                            </div>
+                            <div class="col-12 col-md-6">
+                                <div class="form-check form-switch">
+                                    <input class="form-check-input" type="checkbox" name="is_admin" id="flagAdminEdit{{ u.id }}" {% if u.is_admin %}checked{% endif %} {% if u.id == current_user.id %}disabled{% endif %}>
+                                    <label class="form-check-label fw-bold text-danger" for="flagAdminEdit{{ u.id }}">
+                                        <i class="bi bi-shield-lock me-1"></i> Administrador (Gerencia Usuários)
+                                    </label>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer bg-light">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="submit" class="btn btn-primary fw-semibold">Salvar Alterações</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endfor %}
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+function toggleListaUnidades(checkbox, boxId) {
+    const box = document.getElementById(boxId);
+    if (checkbox.checked) {
+        box.classList.add('d-none');
+    } else {
+        box.classList.remove('d-none');
+    }
+}
+
+function ajustarSugestaoCargo(selectEl, prefixo) {
+    if (prefixo !== 'novo') return;
+    const cargo = selectEl.value;
+    const flagInsp = document.getElementById('flagInspNovo');
+    const flagTodas = document.getElementById('verTodasNovo');
+    const boxUnid = document.getElementById('boxUnidadesNovo');
+
+    // Técnico de Segurança já sugere 'Realizar Inspeção' marcado; outros cargos começam desmarcados (mas liberáveis a qualquer momento)
+    flagInsp.checked = (cargo === 'Técnico de Segurança do Trabalho');
+
+    // Diretor(a) já sugere 'Todas as unidades' marcado
+    if (cargo === 'Diretor(a)') {
+        flagTodas.checked = true;
+        boxUnid.classList.add('d-none');
+    }
+}
+</script>
+{% endblock %}

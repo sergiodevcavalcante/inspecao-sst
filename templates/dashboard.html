@@ -1,0 +1,156 @@
+{% extends "base.html" %}
+{% block title %}Painel Principal - Inspeção SST{% endblock %}
+{% block content %}
+
+<!-- Cabeçalho de Boas-Vindas e Indicadores Rápidos -->
+<div class="card border-0 shadow-sm mb-4" style="border-radius: 14px;">
+    <div class="card-body p-4">
+        <div class="row align-items-center g-3">
+            <div class="col-12 col-lg-7">
+                <span class="badge bg-success-subtle text-success mb-2">{{ current_user.cargo|upper }}</span>
+                <h3 class="fw-bold mb-1">Olá, {{ current_user.nome }}</h3>
+                <p class="text-muted mb-0">
+                    {% if current_user.is_admin %}
+                        Administrador do Sistema &bull; Acesso total habilitado.
+                    {% elif current_user.ver_todas_unidades %}
+                        Visão Global ({{ 'Responsável' if current_user.tipo_vinculo == 'responsavel' else 'Acompanhamento' }}) &bull; Todas as unidades liberadas.
+                    {% else %}
+                        Vínculo ({{ 'Responsável' if current_user.tipo_vinculo == 'responsavel' else 'Acompanhamento' }}):
+                        <strong>{{ current_user.unidades_vinculadas|map(attribute='nome')|join(', ') or 'Nenhuma unidade vinculada' }}</strong>
+                    {% endif %}
+                </p>
+            </div>
+            <div class="col-12 col-lg-5">
+                <div class="row g-2 text-center">
+                    <div class="col-4">
+                        <div class="bg-light rounded-3 p-2 border">
+                            <span class="d-block small text-muted">Inspeções</span>
+                            <strong class="fs-5 text-dark">{{ total_inspecoes }}</strong>
+                        </div>
+                    </div>
+                    <div class="col-4">
+                        <div class="bg-light rounded-3 p-2 border">
+                            <span class="d-block small text-muted">Unidades</span>
+                            <strong class="fs-5 text-primary">{{ total_unidades }}</strong>
+                        </div>
+                    </div>
+                    <div class="col-4">
+                        <div class="bg-light rounded-3 p-2 border">
+                            <span class="d-block small text-muted">Usuários</span>
+                            <strong class="fs-5 text-success">{{ total_usuarios }}</strong>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Grid de Botões Conforme Flags do Usuário -->
+<h6 class="text-uppercase text-muted fw-bold small mb-3 px-1">Menu de Operações e Configurações</h6>
+
+<div class="row g-3 g-md-4">
+    <!-- 1. Realizar Inspeção -->
+    {% if current_user.pode_inspecionar %}
+    <div class="col-12 col-md-6 col-lg-4">
+        <a href="{{ url_for('realizar_inspecao') }}" class="card border-0 shadow-sm action-card">
+            <div class="card-body p-4 d-flex align-items-start gap-3">
+                <div class="icon-box bg-success-subtle text-success flex-shrink-0">
+                    <i class="bi bi-clipboard2-check"></i>
+                </div>
+                <div>
+                    <h5 class="fw-bold mb-1">Realizar Inspeção</h5>
+                    <p class="text-muted small mb-0">Aplicar checklist por setor, registrar não conformidades e calcular nota.</p>
+                </div>
+            </div>
+        </a>
+    </div>
+    {% endif %}
+
+    <!-- 2. Unidades -->
+    {% if current_user.is_admin or current_user.acesso_unidades %}
+    <div class="col-12 col-md-6 col-lg-4">
+        <a href="{{ url_for('unidades') }}" class="card border-0 shadow-sm action-card">
+            <div class="card-body p-4 d-flex align-items-start gap-3">
+                <div class="icon-box bg-primary-subtle text-primary flex-shrink-0">
+                    <i class="bi bi-building"></i>
+                </div>
+                <div>
+                    <h5 class="fw-bold mb-1">Unidades</h5>
+                    <p class="text-muted small mb-0">Visualizar histórico gráfico e gerenciar unidades de saúde.</p>
+                </div>
+            </div>
+        </a>
+    </div>
+    {% endif %}
+
+    <!-- 3. Configurar Formulário -->
+    {% if current_user.is_admin or current_user.acesso_formulario %}
+    <div class="col-12 col-md-6 col-lg-4">
+        <a href="{{ url_for('configurar_formulario') }}" class="card border-0 shadow-sm action-card">
+            <div class="card-body p-4 d-flex align-items-start gap-3">
+                <div class="icon-box bg-warning-subtle text-warning flex-shrink-0">
+                    <i class="bi bi-ui-checks-grid"></i>
+                </div>
+                <div>
+                    <h5 class="fw-bold mb-1">Configurar Formulário</h5>
+                    <p class="text-muted small mb-0">Gerenciar setores, perguntas, pesos e gabarito de conformidade.</p>
+                </div>
+            </div>
+        </a>
+    </div>
+    {% endif %}
+
+    <!-- 4. Relatórios -->
+    {% if current_user.is_admin or current_user.acesso_relatorios %}
+    <div class="col-12 col-md-6 col-lg-4">
+        <a href="{{ url_for('relatorios') }}" class="card border-0 shadow-sm action-card">
+            <div class="card-body p-4 d-flex align-items-start gap-3">
+                <div class="icon-box bg-info-subtle text-info flex-shrink-0">
+                    <i class="bi bi-bar-chart-line"></i>
+                </div>
+                <div>
+                    <h5 class="fw-bold mb-1">Relatórios</h5>
+                    <p class="text-muted small mb-0">Consultar inspeções realizadas, pontuação por setor e histórico.</p>
+                </div>
+            </div>
+        </a>
+    </div>
+    {% endif %}
+
+    <!-- 5. Gestão de Usuários (Exclusivo Admin) -->
+    {% if current_user.is_admin %}
+    <div class="col-12 col-md-6 col-lg-4">
+        <a href="{{ url_for('gestao_usuarios') }}" class="card border-0 shadow-sm action-card">
+            <div class="card-body p-4 d-flex align-items-start gap-3">
+                <div class="icon-box bg-danger-subtle text-danger flex-shrink-0">
+                    <i class="bi bi-people"></i>
+                </div>
+                <div>
+                    <h5 class="fw-bold mb-1">Gestão de Usuários</h5>
+                    <p class="text-muted small mb-0">Criar acessos, cargos, flags de módulos e vínculo por unidade.</p>
+                </div>
+            </div>
+        </a>
+    </div>
+    {% endif %}
+
+    <!-- 6. Configurações -->
+    {% if current_user.is_admin or current_user.acesso_configuracoes %}
+    <div class="col-12 col-md-6 col-lg-4">
+        <a href="{{ url_for('configuracoes') }}" class="card border-0 shadow-sm action-card">
+            <div class="card-body p-4 d-flex align-items-start gap-3">
+                <div class="icon-box bg-secondary-subtle text-secondary flex-shrink-0">
+                    <i class="bi bi-gear"></i>
+                </div>
+                <div>
+                    <h5 class="fw-bold mb-1">Configurações</h5>
+                    <p class="text-muted small mb-0">Alterar senha, dados do perfil e parâmetros do sistema.</p>
+                </div>
+            </div>
+        </a>
+    </div>
+    {% endif %}
+</div>
+
+{% endblock %}

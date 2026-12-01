@@ -1,0 +1,460 @@
+{% extends "base.html" %}
+{% block title %}Relatórios e Indicadores - Inspeção SST{% endblock %}
+{% block content %}
+
+<div class="d-flex flex-column flex-md-row justify-content-between align-items-start align-items-md-center gap-3 mb-4">
+    <div>
+        <a href="{{ url_for('dashboard') }}" class="text-decoration-none small text-muted">
+            <i class="bi bi-arrow-left me-1"></i> Voltar ao Painel
+        </a>
+        <h3 class="fw-bold mb-0 mt-1">Relatórios e Indicadores SST</h3>
+        <small class="text-muted">Análise de conformidade, ranking de unidades, evidências fotográficas e exportação.</small>
+    </div>
+    <div>
+        <a href="{{ url_for('exportar_relatorios_excel', unidade_id=unidade_sel_id or '', avaliador_id=avaliador_sel_id or '', data_inicio=data_inicio, data_fim=data_fim) }}"
+           class="btn btn-success fw-semibold">
+            <i class="bi bi-file-earmark-excel me-1"></i> Exportar Excel (.xlsx)
+        </a>
+    </div>
+</div>
+
+<!-- 1. BARRA DE FILTROS INTELIGENTES -->
+<div class="card border-0 shadow-sm mb-4" style="border-radius: 14px;">
+    <div class="card-body p-3 p-md-4">
+        <form method="GET" action="{{ url_for('relatorios') }}" class="row g-3 align-items-end">
+            <div class="col-12 col-md-4 col-lg-3">
+                <label class="form-label small fw-bold text-muted mb-1">Unidade</label>
+                <select name="unidade_id" class="form-select">
+                    <option value="">Todas as Unidades Permitidas</option>
+                    {% for u in unidades %}
+                        <option value="{{ u.id }}" {% if u.id == unidade_sel_id %}selected{% endif %}>{{ u.nome }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+
+            <div class="col-12 col-md-4 col-lg-3">
+                <label class="form-label small fw-bold text-muted mb-1">Avaliador</label>
+                <select name="avaliador_id" class="form-select">
+                    <option value="">Todos os Avaliadores</option>
+                    {% for av in avaliadores %}
+                        <option value="{{ av.id }}" {% if av.id == avaliador_sel_id %}selected{% endif %}>{{ av.nome }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+
+            <div class="col-6 col-md-2">
+                <label class="form-label small fw-bold text-muted mb-1">De</label>
+                <input type="date" name="data_inicio" value="{{ data_inicio }}" class="form-control">
+            </div>
+
+            <div class="col-6 col-md-2">
+                <label class="form-label small fw-bold text-muted mb-1">Até</label>
+                <input type="date" name="data_fim" value="{{ data_fim }}" class="form-control">
+            </div>
+
+            <div class="col-12 col-lg-2 d-flex gap-2">
+                <button type="submit" class="btn btn-primary w-100 fw-semibold">
+                    <i class="bi bi-funnel me-1"></i> Filtrar
+                </button>
+                <a href="{{ url_for('relatorios') }}" class="btn btn-outline-secondary" title="Limpar Filtros">
+                    <i class="bi bi-arrow-counterclockwise"></i>
+                </a>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- 2. CARDS DE INDICADORES (KPIs) -->
+<div class="row g-3 mb-4">
+    <div class="col-6 col-lg-3">
+        <div class="card border-0 shadow-sm h-100" style="border-radius: 14px;">
+            <div class="card-body p-3 p-md-4">
+                <span class="small text-muted fw-semibold d-block mb-1">Inspeções no Período</span>
+                <div class="d-flex justify-content-between align-items-center">
+                    <h2 class="fw-bold mb-0 text-dark">{{ total_inspecoes }}</h2>
+                    <i class="bi bi-clipboard2-check fs-2 text-primary opacity-50"></i>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-6 col-lg-3">
+        <div class="card border-0 shadow-sm h-100" style="border-radius: 14px;">
+            <div class="card-body p-3 p-md-4">
+                <span class="small text-muted fw-semibold d-block mb-1">Média Geral Conformidade</span>
+                <div class="d-flex justify-content-between align-items-center">
+                    {% set cor_m = 'text-success' if media_geral >= 90 else ('text-warning' if media_geral >= 75 else 'text-danger') %}
+                    <h2 class="fw-bold mb-0 {{ cor_m }}">{{ "%.1f"|format(media_geral) }}%</h2>
+                    <i class="bi bi-speedometer2 fs-2 {{ cor_m }} opacity-50"></i>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-6 col-lg-3">
+        <div class="card border-0 shadow-sm h-100" style="border-radius: 14px;">
+            <div class="card-body p-3 p-md-4">
+                <span class="small text-muted fw-semibold d-block mb-1">Total Não Conformidades</span>
+                <div class="d-flex justify-content-between align-items-center">
+                    <h2 class="fw-bold mb-0 text-danger">{{ total_ncs }}</h2>
+                    <i class="bi bi-exclamation-circle fs-2 text-danger opacity-50"></i>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-6 col-lg-3">
+        <div class="card border-0 shadow-sm h-100" style="border-radius: 14px;">
+            <div class="card-body p-3 p-md-4">
+                <span class="small text-muted fw-semibold d-block mb-1">Apontamentos Críticos (Peso 3)</span>
+                <div class="d-flex justify-content-between align-items-center">
+                    <h2 class="fw-bold mb-0 text-dark">{{ criticas_peso3 }}</h2>
+                    <i class="bi bi-shield-exclamation fs-2 text-warning opacity-75"></i>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 3. GRÁFICOS ANALÍTICOS (CATEGORIAS DE RISCO + COMPARATIVO DE UNIDADES) -->
+{% if inspecoes %}
+<div class="row g-3 g-md-4 mb-4">
+    <div class="col-12 col-lg-6">
+        <div class="card border-0 shadow-sm h-100" style="border-radius: 14px;">
+            <div class="card-body p-4">
+                <h6 class="fw-bold mb-3"><i class="bi bi-bar-chart-steps text-danger me-1"></i> Não Conformidades por Categoria de Risco</h6>
+                {% if cat_labels %}
+                    <div style="position: relative; height: 260px;">
+                        <canvas id="chartCategoriasNC"></canvas>
+                    </div>
+                {% else %}
+                    <div class="text-center py-5 text-muted small">Nenhuma não conformidade registrada no período filtrado.</div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+
+    <div class="col-12 col-lg-6">
+        <div class="card border-0 shadow-sm h-100" style="border-radius: 14px;">
+            <div class="card-body p-4">
+                <h6 class="fw-bold mb-3"><i class="bi bi-trophy text-primary me-1"></i> Média de Conformidade por Unidade (%)</h6>
+                <div style="position: relative; height: 260px;">
+                    <canvas id="chartRankingUnidades"></canvas>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endif %}
+
+<!-- 4. ABAS DE DETALHAMENTO -->
+<ul class="nav nav-tabs mb-3" role="tablist">
+    <li class="nav-item">
+        <button class="nav-link active fw-semibold" data-bs-toggle="tab" data-bs-target="#abaHistorico" type="button">
+            <i class="bi bi-list-ul me-1"></i> Histórico de Inspeções ({{ total_inspecoes }})
+        </button>
+    </li>
+    <li class="nav-item">
+        <button class="nav-link fw-semibold" data-bs-toggle="tab" data-bs-target="#abaNCs" type="button">
+            <i class="bi bi-camera me-1"></i> Não Conformidades e Evidências ({{ total_ncs }})
+        </button>
+    </li>
+    <li class="nav-item">
+        <button class="nav-link fw-semibold" data-bs-toggle="tab" data-bs-target="#abaRanking" type="button">
+            <i class="bi bi-building-check me-1"></i> Ranking por Unidade ({{ ranking_unidades|length }})
+        </button>
+    </li>
+</ul>
+
+<div class="tab-content mb-5">
+    <!-- ABA 1: HISTÓRICO DE INSPEÇÕES -->
+    <div class="tab-pane fade show active" id="abaHistorico">
+        <div class="card border-0 shadow-sm" style="border-radius: 14px;">
+            <div class="card-body p-0">
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle mb-0">
+                        <thead class="table-light">
+                            <tr>
+                                <th class="ps-4">Data</th>
+                                <th>Unidade</th>
+                                <th>Avaliador</th>
+                                <th class="text-center">Nota Geral</th>
+                                <th class="text-center">Pendências</th>
+                                <th class="text-end pe-4">Ações</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for insp in inspecoes %}
+                            {% set qtd_nc = insp.respostas|selectattr('conforme', 'equalto', False)|list|length %}
+                            <tr>
+                                <td class="ps-4 fw-semibold">{{ insp.data_inspecao.strftime('%d/%m/%Y') }}</td>
+                                <td class="fw-bold text-primary">{{ insp.unidade.nome }}</td>
+                                <td>
+                                    <div>{{ insp.avaliador.nome if insp.avaliador else '-' }}</div>
+                                    <small class="text-muted">{{ insp.avaliador.cargo if insp.avaliador else '' }}</small>
+                                </td>
+                                <td class="text-center">
+                                    {% set cor = 'success' if insp.nota_geral >= 90 else ('warning text-dark' if insp.nota_geral >= 75 else 'danger') %}
+                                    <span class="badge bg-{{ cor }} fs-6">{{ "%.1f"|format(insp.nota_geral) }}%</span>
+                                </td>
+                                <td class="text-center">
+                                    {% if qtd_nc > 0 %}
+                                        <span class="badge bg-danger-subtle text-danger">{{ qtd_nc }} NC</span>
+                                    {% else %}
+                                        <span class="badge bg-success-subtle text-success">0 NC</span>
+                                    {% endif %}
+                                </td>
+                                <td class="text-end pe-4">
+                                    <div class="d-inline-flex gap-2">
+                                        <a href="{{ url_for('ver_inspecao', inspecao_id=insp.id) }}" class="btn btn-sm btn-outline-primary">
+                                            <i class="bi bi-eye me-1"></i> Visualizar
+                                        </a>
+                                        <button type="button" class="btn btn-sm btn-outline-success"
+                                                data-bs-toggle="modal" data-bs-target="#modalEmailInsp{{ insp.id }}">
+                                            <i class="bi bi-envelope me-1"></i> E-mail Gestão
+                                        </button>
+                                    </div>
+                                </td>
+                            </tr>
+                            {% else %}
+                            <tr>
+                                <td colspan="6" class="text-center py-5 text-muted">
+                                    Nenhuma inspeção encontrada para os filtros selecionados.
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ABA 2: PAINEL CONSOLIDADO DE NÃO CONFORMIDADES E FOTOS -->
+    <div class="tab-pane fade" id="abaNCs">
+        {% if todas_ncs %}
+        <div class="d-flex flex-column gap-3">
+            {% for insp, nc in todas_ncs %}
+            <div class="card border-0 border-start border-4 border-danger shadow-sm" style="border-radius: 12px;">
+                <div class="card-body p-3 p-md-4">
+                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                        <div>
+                            <span class="badge bg-primary me-1">{{ insp.unidade.nome }}</span>
+                            <span class="badge bg-dark me-1">{{ nc.pergunta.setor.nome }}</span>
+                            <span class="badge bg-secondary-subtle text-dark">{{ nc.pergunta.categoria }}</span>
+                        </div>
+                        <div class="d-flex align-items-center gap-2">
+                            <span class="small text-muted">{{ insp.data_inspecao.strftime('%d/%m/%Y') }}</span>
+                            <span class="badge bg-danger">Peso {{ nc.pergunta.peso }}</span>
+                            <a href="{{ url_for('ver_inspecao', inspecao_id=insp.id) }}" class="btn btn-sm btn-link p-0">Ver Inspeção</a>
+                        </div>
+                    </div>
+
+                    <h6 class="fw-bold mb-2">{{ nc.pergunta.texto }}</h6>
+
+                    {% if nc.observacao %}
+                        <p class="small bg-light p-2 px-3 rounded border mb-2"><strong>Apontamento:</strong> {{ nc.observacao }}</p>
+                    {% endif %}
+
+                    {% if nc.fotos %}
+                        <div class="d-flex flex-wrap gap-2 mt-2">
+                            {% for foto in nc.fotos %}
+                            <a href="{{ url_for('static', filename=foto.caminho_arquivo) }}" target="_blank">
+                                <img src="{{ url_for('static', filename=foto.caminho_arquivo) }}"
+                                     class="rounded border border-2 border-danger"
+                                     style="width: 130px; height: 130px; object-fit: cover;" alt="Evidência">
+                            </a>
+                            {% endfor %}
+                        </div>
+                    {% endif %}
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+        {% else %}
+        <div class="card border-0 shadow-sm p-5 text-center text-muted" style="border-radius: 14px;">
+            Nenhuma não conformidade registrada no período filtrado.
+        </div>
+        {% endif %}
+    </div>
+
+    <!-- ABA 3: RANKING COMPARATIVO ENTRE UNIDADES -->
+    <div class="tab-pane fade" id="abaRanking">
+        <div class="card border-0 shadow-sm" style="border-radius: 14px;">
+            <div class="card-body p-0">
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle mb-0">
+                        <thead class="table-light">
+                            <tr>
+                                <th class="ps-4" style="width: 8%;">Posição</th>
+                                <th>Unidade</th>
+                                <th class="text-center">Inspeções</th>
+                                <th class="text-center">Total NCs</th>
+                                <th class="text-center">Críticas (Peso 3)</th>
+                                <th class="text-end pe-4">Média Geral</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for r in ranking_unidades %}
+                            <tr>
+                                <td class="ps-4 fw-bold">#{{ loop.index }}</td>
+                                <td class="fw-semibold">{{ r.nome }}</td>
+                                <td class="text-center">{{ r.qtd }}</td>
+                                <td class="text-center"><span class="badge bg-danger-subtle text-danger">{{ r.ncs }}</span></td>
+                                <td class="text-center"><span class="badge bg-warning-subtle text-dark">{{ r.criticas }}</span></td>
+                                <td class="text-end pe-4">
+                                    {% set cor = 'success' if r.media >= 90 else ('warning text-dark' if r.media >= 75 else 'danger') %}
+                                    <span class="badge bg-{{ cor }} fs-6">{{ "%.1f"|format(r.media) }}%</span>
+                                </td>
+                            </tr>
+                            {% else %}
+                            <tr>
+                                <td colspan="6" class="text-center py-4 text-muted">Sem dados para exibir no ranking.</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- MODAIS DE E-MAIL PRONTO PARA EQUIPE DE GESTÃO DE CADA INSPEÇÃO -->
+{% for insp in inspecoes %}
+{% set emails_gestao = insp.unidade.equipe_gestao|map(attribute='email')|join(', ') %}
+{% set ncs_modal = insp.respostas|selectattr('conforme', 'equalto', False)|list %}
+<div class="modal fade" id="modalEmailInsp{{ insp.id }}" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content border-0 shadow" style="border-radius: 14px;">
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold"><i class="bi bi-envelope-paper text-success me-2"></i>Enviar Relatório à Equipe de Gestão</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body p-4">
+                <div class="mb-3">
+                    <label class="form-label small fw-bold text-muted">Destinatários (Equipe de Gestão - {{ insp.unidade.nome }}):</label>
+                    <input type="text" id="destEmail{{ insp.id }}" class="form-control"
+                           value="{{ emails_gestao or 'Nenhum e-mail cadastrado na Equipe de Gestão desta unidade' }}">
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label small fw-bold text-muted">Assunto:</label>
+                    <input type="text" id="assuntoEmail{{ insp.id }}" class="form-control"
+                           value="Relatório de Inspeção SST - {{ insp.unidade.nome }} ({{ insp.data_inspecao.strftime('%d/%m/%Y') }})">
+                </div>
+
+                <div>
+                    <label class="form-label small fw-bold text-muted">Corpo do E-mail (Pronto para Copiar ou Abrir no Outlook):</label>
+                    <textarea id="corpoEmail{{ insp.id }}" rows="11" class="form-control font-monospace small">Olá, Equipe de Gestão ({{ insp.unidade.nome }}),
+
+Segue o resumo da Inspeção de Segurança do Trabalho realizada em {{ insp.data_inspecao.strftime('%d/%m/%Y') }} por {{ insp.avaliador.nome if insp.avaliador else 'SST' }} ({{ insp.avaliador.cargo if insp.avaliador else '' }}):
+
+- PONTUAÇÃO GERAL: {{ "%.1f"|format(insp.nota_geral) }}%
+- TOTAL DE NÃO CONFORMIDADES: {{ ncs_modal|length }}
+{% if insp.comentarios_setor %}
+DESEMPENHO POR SETOR:
+{% for cs in insp.comentarios_setor %}• {{ cs.setor.nome }}: {{ "%.1f"|format(cs.nota_setor) }}%{% if cs.comentario %} ({{ cs.comentario }}){% endif %}
+{% endfor %}{% endif %}
+{% if ncs_modal %}
+APONTAMENTOS IDENTIFICADOS PARA ADEQUAÇÃO:
+{% for nc in ncs_modal %}{{ loop.index }}. [{{ nc.pergunta.setor.nome }} - {{ nc.pergunta.categoria }} | Peso {{ nc.pergunta.peso }}] {{ nc.pergunta.texto }}{% if nc.observacao %} -> Obs.: {{ nc.observacao }}{% endif %}
+{% endfor %}{% else %}
+Parabéns! Nenhuma não conformidade foi identificada durante esta vistoria.
+{% endif %}{% if insp.observacoes_gerais %}
+Considerações Gerais: {{ insp.observacoes_gerais }}
+{% endif %}
+Atenciosamente,
+Segurança do Trabalho</textarea>
+                </div>
+            </div>
+            <div class="modal-footer bg-light justify-content-between">
+                <button type="button" class="btn btn-outline-primary" onclick="copiarTextoEmail({{ insp.id }})">
+                    <i class="bi bi-clipboard me-1"></i> Copiar Texto
+                </button>
+                <div class="d-flex gap-2">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Fechar</button>
+                    <button type="button" class="btn btn-success fw-semibold" onclick="abrirNoOutlook({{ insp.id }})">
+                        <i class="bi bi-send me-1"></i> Abrir no Outlook / Cliente de E-mail
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endfor %}
+
+{% endblock %}
+
+{% block scripts %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+<script>
+// Gráfico 1: Não Conformidades por Categoria
+const catLabels = {{ cat_labels|tojson }};
+const catValores = {{ cat_valores|tojson }};
+
+if (catLabels.length > 0 && document.getElementById('chartCategoriasNC')) {
+    new Chart(document.getElementById('chartCategoriasNC'), {
+        type: 'bar',
+        data: {
+            labels: catLabels,
+            datasets: [{
+                label: 'Qtd. de Apontamentos',
+                data: catValores,
+                backgroundColor: '#dc3545',
+                borderRadius: 6
+            }]
+        },
+        options: {
+            indexAxis: 'y',
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: { legend: { display: false } },
+            scales: { x: { beginAtZero: true, ticks: { stepSize: 1 } } }
+        }
+    });
+}
+
+// Gráfico 2: Ranking de Unidades
+const rankingDados = {{ ranking_unidades|tojson }};
+if (rankingDados.length > 0 && document.getElementById('chartRankingUnidades')) {
+    const rLabels = rankingDados.map(r => r.nome);
+    const rNotas = rankingDados.map(r => r.media);
+    const rCores = rNotas.map(n => n >= 90 ? '#198754' : (n >= 75 ? '#ffc107' : '#dc3545'));
+
+    new Chart(document.getElementById('chartRankingUnidades'), {
+        type: 'bar',
+        data: {
+            labels: rLabels,
+            datasets: [{
+                label: 'Média (%)',
+                data: rNotas,
+                backgroundColor: rCores,
+                borderRadius: 6,
+                maxBarThickness: 50
+            }]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: { legend: { display: false } },
+            scales: { y: { beginAtZero: true, max: 100, ticks: { callback: v => v + '%' } } }
+        }
+    });
+}
+
+function copiarTextoEmail(inspId) {
+    const corpo = document.getElementById(`corpoEmail${inspId}`);
+    corpo.select();
+    navigator.clipboard.writeText(corpo.value);
+    alert('Resumo copiado para a área de transferência!');
+}
+
+function abrirNoOutlook(inspId) {
+    const dest = encodeURIComponent(document.getElementById(`destEmail${inspId}`).value);
+    const assunto = encodeURIComponent(document.getElementById(`assuntoEmail${inspId}`).value);
+    const corpo = encodeURIComponent(document.getElementById(`corpoEmail${inspId}`).value);
+    window.location.href = `mailto:${dest}?subject=${assunto}&body=${corpo}`;
+}
+</script>
+{% endblock %}

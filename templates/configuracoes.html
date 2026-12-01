@@ -1,0 +1,132 @@
+{% extends "base.html" %}
+{% block title %}Configurações - Inspeção SST{% endblock %}
+{% block content %}
+
+<div class="mb-4">
+    <a href="{{ url_for('dashboard') }}" class="text-decoration-none small text-muted">
+        <i class="bi bi-arrow-left me-1"></i> Voltar ao Painel
+    </a>
+    <h3 class="fw-bold mb-0 mt-1">Configurações da Conta</h3>
+    <small class="text-muted">Gerencie seus dados cadastrais, senha de acesso e confira suas permissões.</small>
+</div>
+
+<div class="row g-4">
+    <!-- Coluna 1: Dados do Perfil e Escopo -->
+    <div class="col-12 col-lg-6">
+        <div class="card border-0 shadow-sm h-100" style="border-radius: 14px;">
+            <div class="card-body p-4">
+                <h5 class="fw-bold mb-3"><i class="bi bi-person-badge text-primary me-2"></i>Meus Dados e Permissões</h5>
+
+                <form method="POST" action="{{ url_for('configuracoes') }}" class="mb-4">
+                    <input type="hidden" name="acao" value="perfil">
+                    <div class="mb-3">
+                        <label class="form-label small fw-bold text-muted">Nome de Exibição</label>
+                        <input type="text" name="nome" value="{{ current_user.nome }}" class="form-control" required>
+                    </div>
+                    <div class="row g-2 mb-3">
+                        <div class="col-12 col-sm-6">
+                            <label class="form-label small fw-bold text-muted">E-mail (Login)</label>
+                            <input type="text" value="{{ current_user.email }}" class="form-control bg-light" readonly>
+                        </div>
+                        <div class="col-12 col-sm-6">
+                            <label class="form-label small fw-bold text-muted">Cargo</label>
+                            <input type="text" value="{{ current_user.cargo }}" class="form-control bg-light" readonly>
+                        </div>
+                    </div>
+                    <button type="submit" class="btn btn-primary fw-semibold">
+                        <i class="bi bi-check2 me-1"></i> Salvar Nome
+                    </button>
+                </form>
+
+                <hr>
+
+                <h6 class="fw-bold small text-uppercase text-muted mb-2">Escopo de Unidades Liberado</h6>
+                {% if current_user.is_admin or current_user.ver_todas_unidades %}
+                    <span class="badge bg-success-subtle text-success px-3 py-2">
+                        <i class="bi bi-globe2 me-1"></i> Acesso Global (Todas as Unidades)
+                    </span>
+                {% elif current_user.unidades_vinculadas %}
+                    <div class="d-flex flex-wrap gap-1">
+                        {% for un in current_user.unidades_vinculadas %}
+                            <span class="badge bg-primary-subtle text-primary px-3 py-2">{{ un.nome }}</span>
+                        {% endfor %}
+                    </div>
+                {% else %}
+                    <span class="text-muted small fst-italic">Nenhuma unidade vinculada.</span>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+
+    <!-- Coluna 2: Alteração de Senha -->
+    <div class="col-12 col-lg-6">
+        <div class="card border-0 shadow-sm h-100" style="border-radius: 14px;">
+            <div class="card-body p-4">
+                <h5 class="fw-bold mb-3"><i class="bi bi-shield-lock text-danger me-2"></i>Alterar Senha de Acesso</h5>
+                <form method="POST" action="{{ url_for('configuracoes') }}">
+                    <input type="hidden" name="acao" value="senha">
+                    <div class="mb-3">
+                        <label class="form-label small fw-bold text-muted">Senha Atual *</label>
+                        <input type="password" name="senha_atual" class="form-control" required>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label small fw-bold text-muted">Nova Senha (mínimo 6 caracteres) *</label>
+                        <input type="password" name="nova_senha" class="form-control" minlength="6" required>
+                    </div>
+                    <div class="mb-4">
+                        <label class="form-label small fw-bold text-muted">Confirmar Nova Senha *</label>
+                        <input type="password" name="confirmar_senha" class="form-control" minlength="6" required>
+                    </div>
+                    <button type="submit" class="btn btn-danger fw-semibold">
+                        <i class="bi bi-key me-1"></i> Atualizar Senha
+                    </button>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+
+{% if current_user.is_admin %}
+<div class="card border-0 shadow-sm mt-4" style="border-radius: 14px;">
+    <div class="card-body p-4">
+        <div class="d-flex align-items-center gap-2 mb-2">
+            <i class="bi bi-cloud-arrow-down-fill fs-4 text-primary"></i>
+            <h5 class="fw-bold mb-0">Backup Completo e Restauração do Sistema (Admin)</h5>
+        </div>
+        <p class="small text-muted mb-4">
+            Exporte um arquivo <strong>.zip</strong> contendo todo o banco de dados (unidades, usuários, checklist, histórico de inspeções) e todas as fotos registradas. Use a restauração caso precise migrar ou recriar o banco de dados no servidor.
+        </p>
+
+        <div class="row g-4 align-items-center">
+            <!-- Baixar Backup -->
+            <div class="col-12 col-lg-5">
+                <div class="p-3 bg-light rounded-3 border">
+                    <h6 class="fw-bold mb-1">1. Baixar Cópia de Segurança</h6>
+                    <p class="small text-muted mb-3">Gera o pacote completo (.zip) com dados e evidências fotográficas.</p>
+                    <a href="{{ url_for('exportar_backup_completo') }}" class="btn btn-primary fw-semibold w-100">
+                        <i class="bi bi-download me-1"></i> Baixar Backup Completo (.zip)
+                    </a>
+                </div>
+            </div>
+
+            <!-- Restaurar Backup -->
+            <div class="col-12 col-lg-7">
+                <form method="POST" action="{{ url_for('restaurar_backup_completo') }}" enctype="multipart/form-data"
+                      class="p-3 bg-light rounded-3 border border-warning"
+                      onsubmit="return confirm('ATENÇÃO: A restauração substituirá os dados atuais do sistema pelos dados do arquivo de backup. Deseja continuar?');">
+                    <h6 class="fw-bold text-danger mb-1">2. Restaurar a partir de um Backup (.zip)</h6>
+                    <p class="small text-muted mb-2">Selecione o arquivo <code>Backup_Inspecao_SST_*.zip</code> baixado anteriormente.</p>
+                    <div class="input-group">
+                        <input type="file" name="arquivo_backup" accept=".zip" class="form-control" required>
+                        <button type="submit" class="btn btn-warning fw-bold">
+                            <i class="bi bi-upload me-1"></i> Restaurar Dados e Fotos
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+{% endif %}
+
+{% endblock %}

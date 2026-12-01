@@ -1,0 +1,511 @@
+{% extends "base.html" %}
+{% block title %}Configurar Formulário - Inspeção SST{% endblock %}
+{% block content %}
+
+{% set aba_ativa = request.args.get('aba', 'mestre') %}
+
+<div class="d-flex flex-column flex-md-row justify-content-between align-items-start align-items-md-center gap-3 mb-4">
+    <div>
+        <a href="{{ url_for('dashboard') }}" class="text-decoration-none small text-muted">
+            <i class="bi bi-arrow-left me-1"></i> Voltar ao Painel
+        </a>
+        <h3 class="fw-bold mb-0 mt-1">Configurar Formulário de Inspeção</h3>
+        <small class="text-muted">Gerencie o checklist mestre e personalize setores e itens específicos por unidade.</small>
+    </div>
+    <div class="d-flex flex-wrap gap-2">
+        <button type="button" class="btn btn-outline-primary fw-semibold" data-bs-toggle="modal" data-bs-target="#modalNovoSetor">
+            <i class="bi bi-folder-plus me-1"></i> Novo Setor
+        </button>
+        <button type="button" class="btn btn-primary fw-semibold" data-bs-toggle="modal" data-bs-target="#modalNovaPergunta">
+            <i class="bi bi-plus-lg me-1"></i> Novo Item
+        </button>
+    </div>
+</div>
+
+<!-- Abas de Navegação -->
+<ul class="nav nav-tabs mb-4" role="tablist">
+    <li class="nav-item" role="presentation">
+        <button class="nav-link fw-semibold {% if aba_ativa == 'mestre' %}active{% endif %}"
+                data-bs-toggle="tab" data-bs-target="#tabMestre" type="button">
+            <i class="bi bi-list-check me-1"></i> 1. Checklist Mestre (Setores e Itens)
+        </button>
+    </li>
+    <li class="nav-item" role="presentation">
+        <button class="nav-link fw-semibold {% if aba_ativa == 'escopo' %}active{% endif %}"
+                data-bs-toggle="tab" data-bs-target="#tabEscopo" type="button">
+            <i class="bi bi-toggles me-1"></i> 2. Aplicabilidade por Unidade (Flags)
+        </button>
+    </li>
+</ul>
+
+<div class="tab-content">
+    <!-- ===================================================================== -->
+    <!-- ABA 1: CHECKLIST MESTRE                                               -->
+    <!-- ===================================================================== -->
+    <div class="tab-pane fade {% if aba_ativa == 'mestre' %}show active{% endif %}" id="tabMestre">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+            <div class="btn-group btn-group-sm">
+                <button type="button" class="btn btn-outline-secondary" onclick="alternarTodosSetores('mestre', true)">
+                    <i class="bi bi-arrows-expand me-1"></i> Expandir Todos
+                </button>
+                <button type="button" class="btn btn-outline-secondary" onclick="alternarTodosSetores('mestre', false)">
+                    <i class="bi bi-arrows-collapse me-1"></i> Encolher Todos
+                </button>
+            </div>
+
+            <button type="button" id="btnToggleEdicao" class="btn btn-warning fw-semibold text-dark" onclick="alternarModoEdicao()">
+                <i class="bi bi-pencil-square me-1"></i> Modo de Edição Mestre
+            </button>
+        </div>
+
+        <form method="POST" action="{{ url_for('salvar_formulario_lote') }}" id="formLoteChecklist" onsubmit="salvarPosicaoRolagem()">
+
+            <!-- Barra Fixa Superior de Salvamento -->
+            <div id="barraSalvarTopo" class="alert alert-warning border-warning shadow-sm d-none justify-content-between align-items-center sticky-top mb-3" style="top: 64px; z-index: 1010;">
+                <div class="d-flex align-items-center gap-2">
+                    <i class="bi bi-pencil-fill text-dark"></i>
+                    <span class="fw-semibold text-dark">Modo de Edição Ativo — Altere pesos, textos e status diretamente nas linhas.</span>
+                </div>
+                <div class="d-flex gap-2">
+                    <button type="button" class="btn btn-sm btn-outline-dark" onclick="cancelarEdicao()">Cancelar</button>
+                    <button type="submit" class="btn btn-sm btn-success fw-bold px-3">
+                        <i class="bi bi-check2-circle me-1"></i> Salvar Todas as Alterações
+                    </button>
+                </div>
+            </div>
+
+            <datalist id="listaCategorias">
+                {% for cat in categorias %}
+                    <option value="{{ cat }}">
+                {% endfor %}
+            </datalist>
+
+            {% for s in setores %}
+            <div class="card border-0 shadow-sm mb-3" style="border-radius: 14px; overflow: hidden;">
+                <div class="card-header bg-white py-3 px-4 border-bottom d-flex flex-wrap justify-content-between align-items-center gap-2"
+                     style="cursor: pointer;"
+                     onclick="toggleCorpoSetor('mestre', {{ s.id }})">
+                    <div class="d-flex align-items-center gap-2">
+                        <i class="bi bi-chevron-down text-muted" id="icon-mestre-{{ s.id }}"></i>
+                        <span class="badge bg-primary rounded-pill">{{ s.ordem }}</span>
+                        <h5 class="fw-bold mb-0 {% if not s.ativo %}text-muted text-decoration-line-through{% endif %}">{{ s.nome }}</h5>
+                        <span class="badge bg-light text-dark border">{{ s.perguntas|length }} itens</span>
+                    </div>
+
+                    <div class="d-flex align-items-center gap-3" onclick="event.stopPropagation();">
+                        <span class="modo-leitura">
+                            {% if s.ativo %}
+                                <span class="badge bg-success-subtle text-success px-3 py-2">Setor Ativo</span>
+                            {% else %}
+                                <span class="badge bg-secondary-subtle text-secondary px-3 py-2">Setor Desativado</span>
+                            {% endif %}
+                        </span>
+                        <div class="form-check form-switch mb-0 modo-edicao d-none">
+                            <input class="form-check-input" type="checkbox" name="setores_ativos[]" value="{{ s.id }}"
+                                   id="chkSetor{{ s.id }}" {% if s.ativo %}checked{% endif %}>
+                            <label class="form-check-label fw-semibold" for="chkSetor{{ s.id }}">Setor Ativo</label>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="card-body p-0 corpo-setor-mestre" id="corpo-mestre-{{ s.id }}">
+                    <div class="table-responsive">
+                        <table class="table table-hover align-middle mb-0">
+                            <thead class="table-light">
+                                <tr>
+                                    <th class="ps-4" style="width: 22%;">Categoria</th>
+                                    <th>Apontamento / Pergunta</th>
+                                    <th class="text-center" style="width: 13%;">Peso</th>
+                                    <th class="text-center" style="width: 13%;">Conforme</th>
+                                    <th class="text-center pe-4" style="width: 11%;">Ativo</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for p in s.perguntas %}
+                                <tr class="{% if not p.ativa %}table-light text-muted{% endif %}">
+                                    <td class="ps-4">
+                                        <span class="modo-leitura small fw-semibold text-secondary">{{ p.categoria }}</span>
+                                        <input type="text" name="categoria_{{ p.id }}" value="{{ p.categoria }}" list="listaCategorias"
+                                               class="form-control form-control-sm modo-edicao d-none">
+                                    </td>
+                                    <td>
+                                        <span class="modo-leitura">{{ p.texto }}</span>
+                                        <input type="text" name="texto_{{ p.id }}" value="{{ p.texto }}"
+                                               class="form-control form-control-sm modo-edicao d-none">
+                                    </td>
+                                    <td class="text-center">
+                                        <span class="modo-leitura">
+                                            <span class="badge bg-dark">Peso {{ p.peso }}</span>
+                                        </span>
+                                        <select name="peso_{{ p.id }}" class="form-select form-select-sm modo-edicao d-none">
+                                            <option value="1" {% if p.peso == 1 %}selected{% endif %}>1 (Leve)</option>
+                                            <option value="2" {% if p.peso == 2 %}selected{% endif %}>2 (Mod.)</option>
+                                            <option value="3" {% if p.peso == 3 %}selected{% endif %}>3 (Crít.)</option>
+                                        </select>
+                                    </td>
+                                    <td class="text-center">
+                                        <span class="modo-leitura">
+                                            <span class="badge bg-{{ 'success' if p.resposta_conforme == 'SIM' else 'warning text-dark' }}">
+                                                {{ 'SIM' if p.resposta_conforme == 'SIM' else 'NÃO' }}
+                                            </span>
+                                        </span>
+                                        <select name="resposta_conforme_{{ p.id }}" class="form-select form-select-sm modo-edicao d-none">
+                                            <option value="SIM" {% if p.resposta_conforme == 'SIM' %}selected{% endif %}>SIM</option>
+                                            <option value="NAO" {% if p.resposta_conforme == 'NAO' %}selected{% endif %}>NÃO</option>
+                                        </select>
+                                    </td>
+                                    <td class="text-center pe-4">
+                                        <span class="modo-leitura">
+                                            {% if p.ativa %}
+                                                <i class="bi bi-check-circle-fill text-success fs-5"></i>
+                                            {% else %}
+                                                <i class="bi bi-dash-circle text-secondary fs-5"></i>
+                                            {% endif %}
+                                        </span>
+                                        <div class="form-check d-inline-block mb-0 modo-edicao d-none">
+                                            <input class="form-check-input fs-5" type="checkbox" name="perguntas_ativas[]"
+                                                   value="{{ p.id }}" {% if p.ativa %}checked{% endif %}>
+                                        </div>
+                                    </td>
+                                </tr>
+                                {% else %}
+                                <tr>
+                                    <td colspan="5" class="text-center py-4 text-muted">Nenhum item cadastrado neste setor.</td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+            {% endfor %}
+
+            <div id="barraSalvarRodape" class="card border-0 shadow-sm p-3 d-none justify-content-between align-items-center mb-4 bg-white">
+                <span class="text-muted small">Revise os campos alterados acima e clique em salvar para gravar no banco de dados.</span>
+                <div class="d-flex gap-2">
+                    <button type="button" class="btn btn-outline-secondary" onclick="cancelarEdicao()">Cancelar</button>
+                    <button type="submit" class="btn btn-success fw-bold px-4">
+                        <i class="bi bi-check2-circle me-1"></i> Salvar Todas as Alterações
+                    </button>
+                </div>
+            </div>
+        </form>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- ABA 2: APLICABILIDADE POR UNIDADE (SETORES E ITENS ESPECÍFICOS)       -->
+    <!-- ===================================================================== -->
+    <div class="tab-pane fade {% if aba_ativa == 'escopo' %}show active{% endif %}" id="tabEscopo">
+        <div class="card border-0 shadow-sm mb-3" style="border-radius: 14px;">
+            <div class="card-body p-4">
+                <div class="row align-items-end g-3">
+                    <div class="col-12 col-md-5">
+                        <label class="form-label fw-bold">1. Selecione a Unidade:</label>
+                        <select class="form-select" onchange="window.location.href='{{ url_for('configurar_formulario') }}?aba=escopo&unidade_id=' + this.value">
+                            {% for u in unidades %}
+                                <option value="{{ u.id }}" {% if u.id == unidade_sel_id %}selected{% endif %}>{{ u.nome }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-12 col-md-7 d-flex flex-wrap justify-content-md-end gap-2">
+                        <div class="btn-group btn-group-sm">
+                            <button type="button" class="btn btn-outline-secondary" onclick="alternarTodosSetores('escopo', true)">
+                                <i class="bi bi-arrows-expand me-1"></i> Expandir Todos
+                            </button>
+                            <button type="button" class="btn btn-outline-secondary" onclick="alternarTodosSetores('escopo', false)">
+                                <i class="bi bi-arrows-collapse me-1"></i> Encolher Todos
+                            </button>
+                        </div>
+                        <button type="button" id="btnToggleEdicaoEscopo" class="btn btn-warning fw-semibold text-dark" onclick="alternarModoEdicaoEscopo()">
+                            <i class="bi bi-pencil-square me-1"></i> Editar Escopo da Unidade
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        {% if unidade_sel_id %}
+        <form method="POST" action="{{ url_for('salvar_aplicabilidade_unidade') }}" onsubmit="salvarPosicaoRolagem()">
+            <input type="hidden" name="unidade_id" value="{{ unidade_sel_id }}">
+
+            <!-- Barra Fixa Superior de Salvamento do Escopo -->
+            <div id="barraSalvarEscopoTopo" class="alert alert-warning border-warning shadow-sm d-none justify-content-between align-items-center sticky-top mb-3" style="top: 64px; z-index: 1010;">
+                <div class="d-flex align-items-center gap-2">
+                    <i class="bi bi-toggles text-dark"></i>
+                    <span class="fw-semibold text-dark">Editando Escopo da Unidade — Marque ou desmarque setores e itens específicos desta unidade.</span>
+                </div>
+                <div class="d-flex gap-2">
+                    <button type="button" class="btn btn-sm btn-outline-dark" onclick="cancelarEdicao()">Cancelar</button>
+                    <button type="submit" class="btn btn-sm btn-success fw-bold px-3">
+                        <i class="bi bi-check2-circle me-1"></i> Salvar Configuração da Unidade
+                    </button>
+                </div>
+            </div>
+
+            {% for s in setores if s.ativo %}
+            {% set setor_aplicavel = mapa_setores_unidade.get(s.id, True) %}
+            <div class="card border-0 shadow-sm mb-3" style="border-radius: 14px; overflow: hidden;">
+                <div class="card-header bg-white py-3 px-4 border-bottom d-flex flex-wrap justify-content-between align-items-center gap-2"
+                     style="cursor: pointer;"
+                     onclick="toggleCorpoSetor('escopo', {{ s.id }})">
+                    <div class="d-flex align-items-center gap-2">
+                        <i class="bi bi-chevron-down text-muted" id="icon-escopo-{{ s.id }}"></i>
+                        <span class="badge bg-primary rounded-pill">{{ s.ordem }}</span>
+                        <h5 class="fw-bold mb-0 {% if not setor_aplicavel %}text-muted text-decoration-line-through{% endif %}">{{ s.nome }}</h5>
+                        <span class="badge bg-light text-dark border">{{ s.perguntas|selectattr('ativa')|list|length }} itens</span>
+                    </div>
+
+                    <div class="d-flex align-items-center gap-3" onclick="event.stopPropagation();">
+                        <span class="escopo-leitura">
+                            {% if setor_aplicavel %}
+                                <span class="badge bg-success-subtle text-success px-3 py-2">Aplicável nesta Unidade</span>
+                            {% else %}
+                                <span class="badge bg-secondary-subtle text-secondary px-3 py-2">Não se Aplica nesta Unidade</span>
+                            {% endif %}
+                        </span>
+                        <div class="form-check form-switch mb-0 escopo-edicao d-none">
+                            <input class="form-check-input" type="checkbox" name="setores_aplicaveis[]" value="{{ s.id }}"
+                                   id="chkEscopoSetor{{ s.id }}" {% if setor_aplicavel %}checked{% endif %}
+                                   onchange="marcarTodosItensSetor({{ s.id }}, this.checked)">
+                            <label class="form-check-label fw-semibold" for="chkEscopoSetor{{ s.id }}">Setor Aplicável</label>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="card-body p-0 corpo-setor-escopo" id="corpo-escopo-{{ s.id }}">
+                    <div class="table-responsive">
+                        <table class="table table-hover align-middle mb-0">
+                            <thead class="table-light">
+                                <tr>
+                                    <th class="ps-4" style="width: 24%;">Categoria</th>
+                                    <th>Apontamento / Pergunta</th>
+                                    <th class="text-center" style="width: 12%;">Peso</th>
+                                    <th class="text-center pe-4" style="width: 16%;">Aplicável na Unidade</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for p in s.perguntas if p.ativa %}
+                                {% set item_aplicavel = setor_aplicavel and mapa_perguntas_unidade.get(p.id, True) %}
+                                <tr class="{% if not item_aplicavel %}table-light text-muted{% endif %}">
+                                    <td class="ps-4 small fw-semibold text-secondary">{{ p.categoria }}</td>
+                                    <td>{{ p.texto }}</td>
+                                    <td class="text-center"><span class="badge bg-dark">Peso {{ p.peso }}</span></td>
+                                    <td class="text-center pe-4">
+                                        <span class="escopo-leitura">
+                                            {% if item_aplicavel %}
+                                                <span class="badge bg-success-subtle text-success">Sim</span>
+                                            {% else %}
+                                                <span class="badge bg-secondary-subtle text-secondary">Não (N/A)</span>
+                                            {% endif %}
+                                        </span>
+                                        <div class="form-check form-switch d-inline-block mb-0 escopo-edicao d-none">
+                                            <input class="form-check-input fs-5 chk-item-setor-{{ s.id }}" type="checkbox"
+                                                   name="perguntas_aplicaveis[]" value="{{ p.id }}"
+                                                   {% if item_aplicavel %}checked{% endif %}>
+                                        </div>
+                                    </td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+            {% endfor %}
+
+            <div id="barraSalvarEscopoRodape" class="card border-0 shadow-sm p-3 d-none justify-content-between align-items-center mb-4 bg-white">
+                <span class="text-muted small">As alterações acima valem apenas para a unidade selecionada no topo.</span>
+                <div class="d-flex gap-2">
+                    <button type="button" class="btn btn-outline-secondary" onclick="cancelarEdicao()">Cancelar</button>
+                    <button type="submit" class="btn btn-success fw-bold px-4">
+                        <i class="bi bi-check2-circle me-1"></i> Salvar Configuração da Unidade
+                    </button>
+                </div>
+            </div>
+        </form>
+        {% endif %}
+    </div>
+</div>
+
+<!-- MODAL: NOVO SETOR -->
+<div class="modal fade" id="modalNovoSetor" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-0 shadow" style="border-radius: 14px;">
+            <form method="POST" action="{{ url_for('novo_setor') }}">
+                <div class="modal-header">
+                    <h5 class="modal-title fw-bold">Incluir Novo Setor</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body p-4">
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">Nome do Setor *</label>
+                        <input type="text" name="nome" class="form-control" placeholder="Ex.: ENDOSCOPIA ou TOMOGRAFIA" required>
+                    </div>
+                    <div>
+                        <label class="form-label fw-semibold">Ordem de Exibição</label>
+                        <input type="number" name="ordem" class="form-control" value="{{ setores|length + 1 }}" min="1">
+                    </div>
+                </div>
+                <div class="modal-footer bg-light">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="submit" class="btn btn-primary fw-semibold">Salvar Setor</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- MODAL: NOVA PERGUNTA -->
+<div class="modal fade" id="modalNovaPergunta" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content border-0 shadow" style="border-radius: 14px;">
+            <form method="POST" action="{{ url_for('nova_pergunta') }}">
+                <div class="modal-header">
+                    <h5 class="modal-title fw-bold">Incluir Novo Item de Inspeção</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body p-4">
+                    <div class="row g-3 mb-3">
+                        <div class="col-12 col-md-6">
+                            <label class="form-label fw-semibold">Setor *</label>
+                            <select name="setor_id" class="form-select" required>
+                                {% for s in setores %}
+                                    <option value="{{ s.id }}">{{ s.nome }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="col-12 col-md-6">
+                            <label class="form-label fw-semibold">Categoria (Tipo de Risco) *</label>
+                            <input type="text" name="categoria" list="listaCategorias" class="form-control" placeholder="Selecione ou digite uma nova..." required>
+                        </div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">Pergunta / Apontamento *</label>
+                        <textarea name="texto" rows="2" class="form-control" required></textarea>
+                    </div>
+                    <div class="row g-3">
+                        <div class="col-6">
+                            <label class="form-label fw-semibold">Peso (Gravidade do Risco) *</label>
+                            <select name="peso" class="form-select">
+                                <option value="1">1 — Leve</option>
+                                <option value="2">2 — Moderado</option>
+                                <option value="3">3 — Crítico / Grave</option>
+                            </select>
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label fw-semibold">Qual resposta é CONFORME? *</label>
+                            <select name="resposta_conforme" class="form-select">
+                                <option value="SIM">SIM (Ex.: Existe extintor no local?)</option>
+                                <option value="NAO">NÃO (Ex.: Existem luminárias queimadas?)</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer bg-light">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="submit" class="btn btn-primary fw-semibold">Adicionar Item</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+let modoEdicaoAtivo = false;
+let modoEdicaoEscopoAtivo = false;
+
+function toggleCorpoSetor(aba, setorId) {
+    const corpo = document.getElementById(`corpo-${aba}-${setorId}`);
+    const icon = document.getElementById(`icon-${aba}-${setorId}`);
+    const oculto = corpo.classList.toggle('d-none');
+    icon.classList.toggle('bi-chevron-down', !oculto);
+    icon.classList.toggle('bi-chevron-right', oculto);
+}
+
+function alternarTodosSetores(aba, expandir) {
+    document.querySelectorAll(`.corpo-setor-${aba}`).forEach(corpo => {
+        corpo.classList.toggle('d-none', !expandir);
+        const setorId = corpo.id.replace(`corpo-${aba}-`, '');
+        const icon = document.getElementById(`icon-${aba}-${setorId}`);
+        if (icon) {
+            icon.classList.toggle('bi-chevron-down', expandir);
+            icon.classList.toggle('bi-chevron-right', !expandir);
+        }
+    });
+}
+
+function alternarModoEdicao() {
+    modoEdicaoAtivo = !modoEdicaoAtivo;
+    const btn = document.getElementById('btnToggleEdicao');
+    const barraTopo = document.getElementById('barraSalvarTopo');
+    const barraRodape = document.getElementById('barraSalvarRodape');
+
+    document.querySelectorAll('.modo-leitura').forEach(el => el.classList.toggle('d-none', modoEdicaoAtivo));
+    document.querySelectorAll('.modo-edicao').forEach(el => el.classList.toggle('d-none', !modoEdicaoAtivo));
+
+    if (modoEdicaoAtivo) {
+        btn.classList.replace('btn-warning', 'btn-secondary');
+        btn.classList.replace('text-dark', 'text-white');
+        btn.innerHTML = '<i class="bi bi-x-lg me-1"></i> Sair da Edição';
+        barraTopo.classList.replace('d-none', 'd-flex');
+        barraRodape.classList.replace('d-none', 'd-flex');
+    } else {
+        btn.classList.replace('btn-secondary', 'btn-warning');
+        btn.classList.replace('text-white', 'text-dark');
+        btn.innerHTML = '<i class="bi bi-pencil-square me-1"></i> Modo de Edição Mestre';
+        barraTopo.classList.replace('d-flex', 'd-none');
+        barraRodape.classList.replace('d-flex', 'd-none');
+    }
+}
+
+function alternarModoEdicaoEscopo() {
+    modoEdicaoEscopoAtivo = !modoEdicaoEscopoAtivo;
+    const btn = document.getElementById('btnToggleEdicaoEscopo');
+    const barraTopo = document.getElementById('barraSalvarEscopoTopo');
+    const barraRodape = document.getElementById('barraSalvarEscopoRodape');
+
+    document.querySelectorAll('.escopo-leitura').forEach(el => el.classList.toggle('d-none', modoEdicaoEscopoAtivo));
+    document.querySelectorAll('.escopo-edicao').forEach(el => el.classList.toggle('d-none', !modoEdicaoEscopoAtivo));
+
+    if (modoEdicaoEscopoAtivo) {
+        btn.classList.replace('btn-warning', 'btn-secondary');
+        btn.classList.replace('text-dark', 'text-white');
+        btn.innerHTML = '<i class="bi bi-x-lg me-1"></i> Sair da Edição';
+        barraTopo.classList.replace('d-none', 'd-flex');
+        barraRodape.classList.replace('d-none', 'd-flex');
+    } else {
+        btn.classList.replace('btn-secondary', 'btn-warning');
+        btn.classList.replace('text-white', 'text-dark');
+        btn.innerHTML = '<i class="bi bi-pencil-square me-1"></i> Editar Escopo da Unidade';
+        barraTopo.classList.replace('d-flex', 'd-none');
+        barraRodape.classList.replace('d-flex', 'd-none');
+    }
+}
+
+function marcarTodosItensSetor(setorId, marcado) {
+    document.querySelectorAll(`.chk-item-setor-${setorId}`).forEach(chk => {
+        chk.checked = marcado;
+    });
+}
+
+function cancelarEdicao() {
+    salvarPosicaoRolagem();
+    window.location.reload();
+}
+
+function salvarPosicaoRolagem() {
+    sessionStorage.setItem('scrollPosFormulario', window.scrollY);
+}
+
+window.addEventListener('DOMContentLoaded', () => {
+    const pos = sessionStorage.getItem('scrollPosFormulario');
+    if (pos !== null) {
+        window.scrollTo(0, parseInt(pos, 10));
+        sessionStorage.removeItem('scrollPosFormulario');
+    }
+});
+</script>
+{% endblock %}
