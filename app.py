@@ -96,6 +96,9 @@ def inicializar_banco():
 with app.app_context():
     inicializar_banco()
 
+@app.route("/health")
+def health_check():
+    return {"status": "ok"}, 200
 
 @app.route("/login", methods=["GET", "POST"])
 def login():
