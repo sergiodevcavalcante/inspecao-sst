@@ -235,7 +235,7 @@
                 </div>
                 <div>
                     <div class="brand-text-main">Segurança do Trabalho - Sistema de Inspeções</div>
-                    <div class="brand-text-sub d-none d-sm-block">CIES &bull; Gestão de Pessoas e SESMT </div>
+                    <div class="brand-text-sub d-none d-sm-block">CIES Global &bull; Gestão Preventiva e Normativa</div>
                 </div>
             </a>
         </div>
@@ -328,40 +328,25 @@
         </a>
         {% endif %}
     </aside>
+{% endif %}
 
-    <!-- ÁREA DE CONTEÚDO -->
-    <main class="main-wrapper-cies">
-        <div class="container-fluid px-0" style="max-width: 1440px;">
-            {% with messages = get_flashed_messages(with_categories=true) %}
-                {% if messages %}
-                    {% for category, message in messages %}
-                        <div class="alert alert-{{ category }} alert-dismissible fade show shadow-sm" role="alert" style="border-radius: 10px;">
-                            {{ message }}
-                            <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
-                        </div>
-                    {% endfor %}
-                {% endif %}
-            {% endwith %}
-
-            {% block content %}{% endblock %}
-        </div>
-    </main>
-{% else %}
-    <!-- TELA DE LOGIN (SEM SIDEBAR) -->
-    <main class="container py-4">
+<!-- ÁREA DE CONTEÚDO ÚNICA (FUNCIONA PARA LOGIN E SISTEMA LOGADO) -->
+<main class="{% if current_user.is_authenticated %}main-wrapper-cies{% else %}container py-4{% endif %}">
+    <div class="{% if current_user.is_authenticated %}container-fluid px-0{% endif %}" {% if current_user.is_authenticated %}style="max-width: 1440px;"{% endif %}>
         {% with messages = get_flashed_messages(with_categories=true) %}
             {% if messages %}
                 {% for category, message in messages %}
-                    <div class="alert alert-{{ category }} alert-dismissible fade show shadow-sm" role="alert">
+                    <div class="alert alert-{{ category }} alert-dismissible fade show shadow-sm" role="alert" style="border-radius: 10px;">
                         {{ message }}
                         <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
                     </div>
                 {% endfor %}
             {% endif %}
         {% endwith %}
-        {% block auth_content %}{% endblock %}
-    </main>
-{% endif %}
+
+        {% block content %}{% endblock %}
+    </div>
+</main>
 
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
 <script>
@@ -369,6 +354,24 @@ function toggleMobileSidebar() {
     document.getElementById('sidebarCies')?.classList.toggle('mobile-open');
     document.getElementById('sidebarBackdrop')?.classList.toggle('show');
 }
+
+// Faz todos os botões/links "Voltar" retornarem para a tela anterior real do navegador
+document.addEventListener('DOMContentLoaded', function () {
+    document.querySelectorAll('a').forEach(function (link) {
+        const texto = link.textContent.trim().toLowerCase();
+        const temIconeVoltar = link.querySelector('.bi-arrow-left, .bi-chevron-left');
+
+        if (temIconeVoltar && texto.startsWith('voltar')) {
+            link.addEventListener('click', function (e) {
+                const mesmoDominio = document.referrer && document.referrer.startsWith(window.location.origin);
+                if (window.history.length > 1 && mesmoDominio && document.referrer !== window.location.href) {
+                    e.preventDefault();
+                    window.history.back();
+                }
+            });
+        }
+    });
+});
 </script>
 {% block scripts %}{% endblock %}
 </body>
