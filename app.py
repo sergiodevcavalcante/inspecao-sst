@@ -127,19 +127,64 @@ def logout():
 @login_required
 def dashboard():
     ids_permitidos = current_user.unidades_permitidas_ids()
+    query_unidades = Unidade.query.filter_by(ativa=True).order_by(Unidade.nome.asc())
+    if ids_permitidos is not None:
+        query_unidades = query_unidades.filter(Unidade.id.in_(ids_permitidos)) if ids_permitidos else query_unidades.filter(db.false())
+
+    unidades_ativas = query_unidades.all()
+    total_unidades = len(unidades_ativas)
+    total_usuarios = Usuario.query.filter_by(ativo=True).count()
+
     if ids_permitidos is None:
-        total_unidades = Unidade.query.filter_by(ativa=True).count()
         total_inspecoes = Inspecao.query.count()
     else:
-        total_unidades = len(ids_permitidos)
         total_inspecoes = Inspecao.query.filter(Inspecao.unidade_id.in_(ids_permitidos)).count() if ids_permitidos else 0
 
-    total_usuarios = Usuario.query.filter_by(ativo=True).count()
+    hoje = date.today()
+    meses_pt = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"]
+    mes_referencia_label = f"{meses_pt[hoje.month - 1]}/{hoje.year}"
+
+    status_unidades = []
+    grafico_labels = []
+    grafico_medias = []
+
+    for u in unidades_ativas:
+        insps_u = Inspecao.query.filter_by(unidade_id=u.id).order_by(Inspecao.data_inspecao.desc(), Inspecao.id.desc()).all()
+        media_u = round(sum(i.nota_geral for i in insps_u) / len(insps_u), 1) if insps_u else 0.0
+
+        grafico_labels.append(u.nome)
+        grafico_medias.append(media_u)
+
+        # Verifica se já existe inspeção no mês/ano atual
+        insp_mes = next(
+            (i for i in insps_u if i.data_inspecao.month == hoje.month and i.data_inspecao.year == hoje.year),
+            None
+        )
+        ultima_insp = insps_u[0] if insps_u else None
+
+        status_unidades.append({
+            "id": u.id,
+            "nome": u.nome,
+            "realizada_mes": insp_mes is not None,
+            "nota_mes": round(insp_mes.nota_geral, 1) if insp_mes else None,
+            "inspecao_mes_id": insp_mes.id if insp_mes else None,
+            "ultima_nota": round(ultima_insp.nota_geral, 1) if ultima_insp else None,
+            "ultima_data": ultima_insp.data_inspecao.strftime("%d/%m/%Y") if ultima_insp else None,
+            "media_geral": media_u,
+        })
+
+    media_rede = round(sum(grafico_medias) / len(grafico_medias), 1) if grafico_medias else 0.0
+
     return render_template(
         "dashboard.html",
         total_unidades=total_unidades,
         total_usuarios=total_usuarios,
         total_inspecoes=total_inspecoes,
+        status_unidades=status_unidades,
+        grafico_labels=grafico_labels,
+        grafico_medias=grafico_medias,
+        media_rede=media_rede,
+        mes_referencia_label=mes_referencia_label,
     )
 
 

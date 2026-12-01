@@ -1,156 +1,415 @@
 {% extends "base.html" %}
-{% block title %}Painel Principal - Inspeção SST{% endblock %}
+{% block title %}Painel Principal - Inspeção SST | CIES Global{% endblock %}
 {% block content %}
 
-<!-- Cabeçalho de Boas-Vindas e Indicadores Rápidos -->
-<div class="card border-0 shadow-sm mb-4" style="border-radius: 14px;">
-    <div class="card-body p-4">
-        <div class="row align-items-center g-3">
-            <div class="col-12 col-lg-7">
-                <span class="badge bg-success-subtle text-success mb-2">{{ current_user.cargo|upper }}</span>
-                <h3 class="fw-bold mb-1">Olá, {{ current_user.nome }}</h3>
-                <p class="text-muted mb-0">
-                    {% if current_user.is_admin %}
-                        Administrador do Sistema &bull; Acesso total habilitado.
-                    {% elif current_user.ver_todas_unidades %}
-                        Visão Global ({{ 'Responsável' if current_user.tipo_vinculo == 'responsavel' else 'Acompanhamento' }}) &bull; Todas as unidades liberadas.
-                    {% else %}
-                        Vínculo ({{ 'Responsável' if current_user.tipo_vinculo == 'responsavel' else 'Acompanhamento' }}):
-                        <strong>{{ current_user.unidades_vinculadas|map(attribute='nome')|join(', ') or 'Nenhuma unidade vinculada' }}</strong>
-                    {% endif %}
-                </p>
-            </div>
-            <div class="col-12 col-lg-5">
-                <div class="row g-2 text-center">
-                    <div class="col-4">
-                        <div class="bg-light rounded-3 p-2 border">
-                            <span class="d-block small text-muted">Inspeções</span>
-                            <strong class="fs-5 text-dark">{{ total_inspecoes }}</strong>
-                        </div>
-                    </div>
-                    <div class="col-4">
-                        <div class="bg-light rounded-3 p-2 border">
-                            <span class="d-block small text-muted">Unidades</span>
-                            <strong class="fs-5 text-primary">{{ total_unidades }}</strong>
-                        </div>
-                    </div>
-                    <div class="col-4">
-                        <div class="bg-light rounded-3 p-2 border">
-                            <span class="d-block small text-muted">Usuários</span>
-                            <strong class="fs-5 text-success">{{ total_usuarios }}</strong>
-                        </div>
-                    </div>
+<style>
+    :root {
+        --cies-navy: #004A80;
+        --cies-cyan: #009FE3;
+        --cies-green: #00A859;
+        --cies-bg: #F4F7FA;
+    }
+    .hero-cies {
+        background: linear-gradient(135deg, #004A80 0%, #006BB3 60%, #009FE3 100%);
+        color: #ffffff;
+        border-radius: 16px;
+        position: relative;
+        overflow: hidden;
+    }
+    .hero-cies::after {
+        content: "";
+        position: absolute;
+        right: -40px;
+        top: -40px;
+        width: 220px;
+        height: 220px;
+        background: rgba(0, 168, 89, 0.18);
+        border-radius: 50%;
+        pointer-events: none;
+    }
+    .kpi-pill {
+        background: rgba(255, 255, 255, 0.14);
+        backdrop-filter: blur(6px);
+        border: 1px solid rgba(255, 255, 255, 0.22);
+        border-radius: 12px;
+        min-width: 110px;
+    }
+    .card-cies {
+        border: 1px solid #e2e8f0;
+        border-radius: 16px;
+        background: #ffffff;
+        box-shadow: 0 4px 16px rgba(0, 74, 128, 0.05);
+    }
+    .link-unidade-insp {
+        color: #004A80;
+        text-decoration: none;
+        font-weight: 600;
+        transition: all 0.15s ease;
+    }
+    .link-unidade-insp:hover {
+        color: #009FE3;
+        text-decoration: underline;
+    }
+    .atalho-card {
+        border: 1px solid #e2e8f0;
+        border-radius: 14px;
+        background: #ffffff;
+        transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+        text-decoration: none;
+        color: inherit;
+    }
+    .atalho-card:hover {
+        transform: translateY(-3px);
+        box-shadow: 0 10px 22px rgba(0, 74, 128, 0.10);
+        border-color: #009FE3;
+    }
+    .icon-box-cies {
+        width: 46px;
+        height: 46px;
+        border-radius: 12px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 1.3rem;
+        flex-shrink: 0;
+    }
+</style>
+
+<!-- Cabeçalho Institucional CIES -->
+<div class="hero-cies p-4 mb-4 shadow-sm">
+    <div class="row align-items-center g-3">
+        <div class="col-12 col-lg-7">
+            <span class="badge px-3 py-1 mb-2 fw-semibold" style="background-color: #00A859; color: #fff; letter-spacing: 0.4px;">
+                {{ current_user.cargo|upper }}
+            </span>
+            <h3 class="fw-bold mb-1">Olá, {{ current_user.nome }}</h3>
+            <p class="mb-0 small opacity-75">
+                Gestão de Segurança do Trabalho &bull; Ciclos de Inspeção Mensal ({{ mes_referencia_label }})
+            </p>
+        </div>
+        <div class="col-12 col-lg-5">
+            <div class="d-flex flex-wrap justify-content-lg-end gap-2">
+                <div class="kpi-pill px-3 py-2 text-center">
+                    <div class="small opacity-75">Média Rede</div>
+                    <div class="fs-4 fw-bold">{{ "%.1f"|format(media_rede) }}%</div>
+                </div>
+                <div class="kpi-pill px-3 py-2 text-center">
+                    <div class="small opacity-75">Inspeções</div>
+                    <div class="fs-4 fw-bold">{{ total_inspecoes }}</div>
+                </div>
+                <div class="kpi-pill px-3 py-2 text-center">
+                    <div class="small opacity-75">Unidades</div>
+                    <div class="fs-4 fw-bold">{{ total_unidades }}</div>
                 </div>
             </div>
         </div>
     </div>
 </div>
 
-<!-- Grid de Botões Conforme Flags do Usuário -->
-<h6 class="text-uppercase text-muted fw-bold small mb-3 px-1">Menu de Operações e Configurações</h6>
+<!-- Linha Principal: Gráfico à Esquerda + Tabela Status Mensal à Direita -->
+<div class="row g-4 mb-4">
+    <!-- Coluna Esquerda (7 cols): Gráfico de Média de Avaliação por Unidade -->
+    <div class="col-12 col-xl-7">
+        <div class="card-cies p-4 h-100 d-flex flex-column">
+            <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
+                <div>
+                    <h5 class="fw-bold mb-0" style="color: #004A80;">
+                        <i class="bi bi-bar-chart-line-fill me-2" style="color: #009FE3;"></i>
+                        Média de Avaliação por Unidade
+                    </h5>
+                    <small class="text-muted">Desempenho histórico consolidado (%) comparado à média geral da rede ({{ "%.1f"|format(media_rede) }}%)</small>
+                </div>
+                <span class="badge rounded-pill px-3 py-2" style="background-color: rgba(0, 159, 227, 0.12); color: #004A80;">
+                    Meta Institucional: &ge; 95%
+                </span>
+            </div>
 
-<div class="row g-3 g-md-4">
-    <!-- 1. Realizar Inspeção -->
+            <div class="flex-grow-1" style="position: relative; min-height: 360px; width: 100%;">
+                <canvas id="graficoMediaUnidades"></canvas>
+            </div>
+        </div>
+    </div>
+
+    <!-- Coluna Direita (5 cols): Tabela de Status das Inspeções do Mês -->
+    <div class="col-12 col-xl-5">
+        <div class="card-cies p-4 h-100 d-flex flex-column">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <div>
+                    <h5 class="fw-bold mb-0" style="color: #004A80;">
+                        <i class="bi bi-clipboard2-check-fill me-2" style="color: #00A859;"></i>
+                        Status das Unidades ({{ mes_referencia_label }})
+                    </h5>
+                    <small class="text-muted">Clique na unidade para iniciar a inspeção imediatamente.</small>
+                </div>
+                {% set concluidas = status_unidades | selectattr("realizada_mes") | list | length %}
+                <span class="badge bg-light text-dark border px-2 py-1 fw-semibold">
+                    {{ concluidas }}/{{ status_unidades|length }} no mês
+                </span>
+            </div>
+
+            <div class="table-responsive flex-grow-1" style="max-height: 390px; overflow-y: auto;">
+                <table class="table table-hover align-middle mb-0 small">
+                    <thead style="background-color: #F4F7FA; color: #004A80; position: sticky; top: 0; z-index: 1;">
+                        <tr>
+                            <th>Unidade</th>
+                            <th class="text-center">Status Mês</th>
+                            <th class="text-center">Nota Mês</th>
+                            <th class="text-end">Ação</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for item in status_unidades %}
+                        <tr>
+                            <td>
+                                <a href="{{ url_for('realizar_inspecao', unidade_id=item.id) }}"
+                                   class="link-unidade-insp d-inline-flex align-items-center gap-1"
+                                   title="Abrir formulário de inspeção para {{ item.nome }}">
+                                    <i class="bi bi-hospital" style="color: #009FE3;"></i>
+                                    {{ item.nome }}
+                                </a>
+                                {% if item.ultima_data and not item.realizada_mes %}
+                                    <div class="text-muted" style="font-size: 0.72rem;">
+                                        Última: {{ item.ultima_data }} ({{ "%.0f"|format(item.ultima_nota) }}%)
+                                    </div>
+                                {% endif %}
+                            </td>
+                            <td class="text-center">
+                                {% if item.realizada_mes %}
+                                    <span class="badge rounded-pill" style="background-color: rgba(0, 168, 89, 0.14); color: #007A40;">
+                                        <i class="bi bi-check-circle-fill me-1"></i>Realizada
+                                    </span>
+                                {% else %}
+                                    <span class="badge rounded-pill bg-warning-subtle text-warning-emphasis border border-warning-subtle">
+                                        <i class="bi bi-clock-history me-1"></i>Pendente
+                                    </span>
+                                {% endif %}
+                            </td>
+                            <td class="text-center fw-bold">
+                                {% if item.nota_mes is not none %}
+                                    <span style="color: {{ '#00A859' if item.nota_mes >= 95 else ('#d97706' if item.nota_mes >= 85 else '#dc2626') }};">
+                                        {{ "%.1f"|format(item.nota_mes) }}%
+                                    </span>
+                                {% else %}
+                                    <span class="text-muted">—</span>
+                                {% endif %}
+                            </td>
+                            <td class="text-end">
+                                {% if item.realizada_mes and item.inspecao_mes_id %}
+                                    <a href="{{ url_for('ver_inspecao', inspecao_id=item.inspecao_mes_id) }}"
+                                       class="btn btn-sm btn-outline-secondary py-0 px-2"
+                                       title="Ver relatório do mês">
+                                        Ver
+                                    </a>
+                                {% else %}
+                                    <a href="{{ url_for('realizar_inspecao', unidade_id=item.id) }}"
+                                       class="btn btn-sm text-white py-0 px-2 fw-semibold"
+                                       style="background-color: #009FE3;"
+                                       title="Iniciar inspeção agora">
+                                        Inspecionar
+                                    </a>
+                                {% endif %}
+                            </td>
+                        </tr>
+                        {% else %}
+                        <tr>
+                            <td colspan="4" class="text-center py-4 text-muted">Nenhuma unidade ativa vinculada.</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Acesso Rápido aos Módulos -->
+<div class="mb-2">
+    <small class="fw-bold text-uppercase" style="color: #004A80; letter-spacing: 0.6px;">
+        Acesso Rápido &bull; Operações e Gestão
+    </small>
+</div>
+<div class="row g-3">
     {% if current_user.pode_inspecionar %}
     <div class="col-12 col-md-6 col-lg-4">
-        <a href="{{ url_for('realizar_inspecao') }}" class="card border-0 shadow-sm action-card">
-            <div class="card-body p-4 d-flex align-items-start gap-3">
-                <div class="icon-box bg-success-subtle text-success flex-shrink-0">
-                    <i class="bi bi-clipboard2-check"></i>
-                </div>
-                <div>
-                    <h5 class="fw-bold mb-1">Realizar Inspeção</h5>
-                    <p class="text-muted small mb-0">Aplicar checklist por setor, registrar não conformidades e calcular nota.</p>
-                </div>
+        <a href="{{ url_for('realizar_inspecao') }}" class="atalho-card p-3 d-flex align-items-center gap-3 h-100">
+            <div class="icon-box-cies" style="background-color: rgba(0, 168, 89, 0.12); color: #00A859;">
+                <i class="bi bi-clipboard2-pulse"></i>
+            </div>
+            <div>
+                <div class="fw-bold" style="color: #004A80;">Realizar Inspeção</div>
+                <small class="text-muted">Aplicar checklist por setor, registrar fotos e gerar nota.</small>
             </div>
         </a>
     </div>
     {% endif %}
 
-    <!-- 2. Unidades -->
     {% if current_user.is_admin or current_user.acesso_unidades %}
     <div class="col-12 col-md-6 col-lg-4">
-        <a href="{{ url_for('unidades') }}" class="card border-0 shadow-sm action-card">
-            <div class="card-body p-4 d-flex align-items-start gap-3">
-                <div class="icon-box bg-primary-subtle text-primary flex-shrink-0">
-                    <i class="bi bi-building"></i>
-                </div>
-                <div>
-                    <h5 class="fw-bold mb-1">Unidades</h5>
-                    <p class="text-muted small mb-0">Visualizar histórico gráfico e gerenciar unidades de saúde.</p>
-                </div>
+        <a href="{{ url_for('unidades') }}" class="atalho-card p-3 d-flex align-items-center gap-3 h-100">
+            <div class="icon-box-cies" style="background-color: rgba(0, 159, 227, 0.12); color: #009FE3;">
+                <i class="bi bi-building-check"></i>
+            </div>
+            <div>
+                <div class="fw-bold" style="color: #004A80;">Unidades</div>
+                <small class="text-muted">Histórico gráfico individual e equipe de gestão.</small>
             </div>
         </a>
     </div>
     {% endif %}
 
-    <!-- 3. Configurar Formulário -->
-    {% if current_user.is_admin or current_user.acesso_formulario %}
-    <div class="col-12 col-md-6 col-lg-4">
-        <a href="{{ url_for('configurar_formulario') }}" class="card border-0 shadow-sm action-card">
-            <div class="card-body p-4 d-flex align-items-start gap-3">
-                <div class="icon-box bg-warning-subtle text-warning flex-shrink-0">
-                    <i class="bi bi-ui-checks-grid"></i>
-                </div>
-                <div>
-                    <h5 class="fw-bold mb-1">Configurar Formulário</h5>
-                    <p class="text-muted small mb-0">Gerenciar setores, perguntas, pesos e gabarito de conformidade.</p>
-                </div>
-            </div>
-        </a>
-    </div>
-    {% endif %}
-
-    <!-- 4. Relatórios -->
     {% if current_user.is_admin or current_user.acesso_relatorios %}
     <div class="col-12 col-md-6 col-lg-4">
-        <a href="{{ url_for('relatorios') }}" class="card border-0 shadow-sm action-card">
-            <div class="card-body p-4 d-flex align-items-start gap-3">
-                <div class="icon-box bg-info-subtle text-info flex-shrink-0">
-                    <i class="bi bi-bar-chart-line"></i>
-                </div>
-                <div>
-                    <h5 class="fw-bold mb-1">Relatórios</h5>
-                    <p class="text-muted small mb-0">Consultar inspeções realizadas, pontuação por setor e histórico.</p>
-                </div>
+        <a href="{{ url_for('relatorios') }}" class="atalho-card p-3 d-flex align-items-center gap-3 h-100">
+            <div class="icon-box-cies" style="background-color: rgba(0, 74, 128, 0.10); color: #004A80;">
+                <i class="bi bi-graph-up-arrow"></i>
+            </div>
+            <div>
+                <div class="fw-bold" style="color: #004A80;">Relatórios e Indicadores</div>
+                <small class="text-muted">Ranking, não conformidades críticas e exportação Excel.</small>
             </div>
         </a>
     </div>
     {% endif %}
 
-    <!-- 5. Gestão de Usuários (Exclusivo Admin) -->
+    {% if current_user.is_admin or current_user.acesso_formulario %}
+    <div class="col-12 col-md-6 col-lg-4">
+        <a href="{{ url_for('configurar_formulario') }}" class="atalho-card p-3 d-flex align-items-center gap-3 h-100">
+            <div class="icon-box-cies" style="background-color: rgba(245, 158, 11, 0.14); color: #d97706;">
+                <i class="bi bi-ui-checks-grid"></i>
+            </div>
+            <div>
+                <div class="fw-bold" style="color: #004A80;">Configurar Formulário</div>
+                <small class="text-muted">Gerenciar setores por unidade, perguntas e pesos.</small>
+            </div>
+        </a>
+    </div>
+    {% endif %}
+
     {% if current_user.is_admin %}
     <div class="col-12 col-md-6 col-lg-4">
-        <a href="{{ url_for('gestao_usuarios') }}" class="card border-0 shadow-sm action-card">
-            <div class="card-body p-4 d-flex align-items-start gap-3">
-                <div class="icon-box bg-danger-subtle text-danger flex-shrink-0">
-                    <i class="bi bi-people"></i>
-                </div>
-                <div>
-                    <h5 class="fw-bold mb-1">Gestão de Usuários</h5>
-                    <p class="text-muted small mb-0">Criar acessos, cargos, flags de módulos e vínculo por unidade.</p>
-                </div>
+        <a href="{{ url_for('gestao_usuarios') }}" class="atalho-card p-3 d-flex align-items-center gap-3 h-100">
+            <div class="icon-box-cies" style="background-color: rgba(220, 38, 38, 0.10); color: #dc2626;">
+                <i class="bi bi-people"></i>
+            </div>
+            <div>
+                <div class="fw-bold" style="color: #004A80;">Gestão de Usuários</div>
+                <small class="text-muted">Controlar perfis, permissões e unidades vinculadas.</small>
             </div>
         </a>
     </div>
     {% endif %}
 
-    <!-- 6. Configurações -->
     {% if current_user.is_admin or current_user.acesso_configuracoes %}
     <div class="col-12 col-md-6 col-lg-4">
-        <a href="{{ url_for('configuracoes') }}" class="card border-0 shadow-sm action-card">
-            <div class="card-body p-4 d-flex align-items-start gap-3">
-                <div class="icon-box bg-secondary-subtle text-secondary flex-shrink-0">
-                    <i class="bi bi-gear"></i>
-                </div>
-                <div>
-                    <h5 class="fw-bold mb-1">Configurações</h5>
-                    <p class="text-muted small mb-0">Alterar senha, dados do perfil e parâmetros do sistema.</p>
-                </div>
+        <a href="{{ url_for('configuracoes') }}" class="atalho-card p-3 d-flex align-items-center gap-3 h-100">
+            <div class="icon-box-cies" style="background-color: rgba(100, 116, 139, 0.12); color: #475569;">
+                <i class="bi bi-gear"></i>
+            </div>
+            <div>
+                <div class="fw-bold" style="color: #004A80;">Configurações &amp; Backup</div>
+                <small class="text-muted">Alterar senha e exportar/restaurar pacote .zip.</small>
             </div>
         </a>
     </div>
     {% endif %}
 </div>
 
+{% endblock %}
+
+{% block scripts %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+<script>
+const labelsUnidades = {{ grafico_labels | tojson }};
+const mediasUnidades = {{ grafico_medias | tojson }};
+const mediaGeralRede = {{ media_rede | tojson }};
+
+const pluginRotulosTopo = {
+    id: 'rotulosTopo',
+    afterDatasetsDraw(chart) {
+        const { ctx } = chart;
+        const meta = chart.getDatasetMeta(0);
+        ctx.save();
+        ctx.font = 'bold 11px sans-serif';
+        ctx.fillStyle = '#004A80';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'bottom';
+
+        meta.data.forEach((bar, idx) => {
+            const val = mediasUnidades[idx];
+            if (val !== null && val !== undefined) {
+                ctx.fillText(`${val.toFixed(1)}%`, bar.x, bar.y - 5);
+            }
+        });
+        ctx.restore();
+    }
+};
+
+const ctxDash = document.getElementById('graficoMediaUnidades');
+if (ctxDash && labelsUnidades.length > 0) {
+    new Chart(ctxDash.getContext('2d'), {
+        type: 'bar',
+        data: {
+            labels: labelsUnidades,
+            datasets: [
+                {
+                    type: 'bar',
+                    label: 'Média da Unidade (%)',
+                    data: mediasUnidades,
+                    backgroundColor: mediasUnidades.map(v => v >= 97 ? '#00A859' : (v >= 95 ? '#009FE3' : '#004A80')),
+                    borderRadius: 6,
+                    maxBarThickness: 38,
+                    order: 2
+                },
+                {
+                    type: 'line',
+                    label: `Média Geral da Rede (${mediaGeralRede.toFixed(1)}%)`,
+                    data: labelsUnidades.map(() => mediaGeralRede),
+                    borderColor: '#f59e0b',
+                    backgroundColor: '#f59e0b',
+                    borderWidth: 2,
+                    borderDash: [6, 4],
+                    pointRadius: 0,
+                    fill: false,
+                    order: 1
+                }
+            ]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            layout: { padding: { top: 22 } },
+            plugins: {
+                legend: {
+                    display: true,
+                    position: 'top',
+                    align: 'end'
+                },
+                tooltip: {
+                    callbacks: {
+                        label: (ctx) => `${ctx.dataset.label}: ${ctx.parsed.y.toFixed(1)}%`
+                    }
+                }
+            },
+            scales: {
+                x: {
+                    ticks: {
+                        maxRotation: 35,
+                        minRotation: 25,
+                        font: { size: 11 }
+                    }
+                },
+                y: {
+                    beginAtZero: false,
+                    min: 80,
+                    max: 100,
+                    ticks: {
+                        callback: (v) => v + '%'
+                    }
+                }
+            }
+        },
+        plugins: [pluginRotulosTopo]
+    });
+}
+</script>
 {% endblock %}

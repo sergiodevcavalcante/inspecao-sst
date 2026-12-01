@@ -127,7 +127,7 @@
                                     </div>
 
                                     <!-- Área do Gráfico -->
-                                    <div id="box-grafico-{{ u.id }}" style="position: relative; height: 270px; width: 100%;">
+                                    <div id="box-grafico-{{ u.id }}" style="position: relative; height: 290px; width: 100%;">
                                         <canvas id="canvas-unidade-{{ u.id }}"></canvas>
                                     </div>
                                     <div id="vazio-unidade-{{ u.id }}" class="text-center py-4 text-muted d-none">
@@ -273,6 +273,46 @@
 <script>
 const graficosUnidades = {};
 
+// Plugin para exibir o valor (%) acima de cada barra
+const pluginValoresBarra = {
+    id: 'valoresBarra',
+    afterDatasetsDraw(chart) {
+        const { ctx } = chart;
+        const meta = chart.getDatasetMeta(0);
+        ctx.save();
+        ctx.font = 'bold 11px sans-serif';
+        ctx.fillStyle = '#1e293b';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'bottom';
+
+        meta.data.forEach((bar, index) => {
+            const valor = chart.data.datasets[0].data[index];
+            if (valor !== null && valor !== undefined) {
+                ctx.fillText(`${valor.toFixed(0)}%`, bar.x, bar.y - 6);
+            }
+        });
+        ctx.restore();
+    }
+};
+
+// Calcula a linha de tendência linear (regressão simples)
+function calcularLinhaTendencia(valores) {
+    const n = valores.length;
+    if (n < 2) return [...valores];
+    let somaX = 0, somaY = 0, somaXY = 0, somaX2 = 0;
+    for (let i = 0; i < n; i++) {
+        somaX += i;
+        somaY += valores[i];
+        somaXY += i * valores[i];
+        somaX2 += i * i;
+    }
+    const denominador = (n * somaX2 - somaX * somaX);
+    if (denominador === 0) return [...valores];
+    const inclinacao = (n * somaXY - somaX * somaY) / denominador;
+    const intercepto = (somaY - inclinacao * somaX) / n;
+    return valores.map((_, i) => Number((intercepto + inclinacao * i).toFixed(1)));
+}
+
 function togglePainelUnidade(unidadeId) {
     const painel = document.getElementById(`painel-unidade-${unidadeId}`);
     const chevron = document.getElementById(`chevron-${unidadeId}`);
@@ -332,6 +372,7 @@ async function carregarGraficoUnidade(unidadeId, usarFiltro) {
 
     const labels = data.itens.map(item => item.label);
     const notas = data.itens.map(item => item.nota);
+    const linhaTendencia = calcularLinhaTendencia(notas);
     const cores = notas.map(n => n >= 90 ? '#198754' : (n >= 75 ? '#ffc107' : '#dc3545'));
 
     if (graficosUnidades[unidadeId]) {
@@ -343,22 +384,46 @@ async function carregarGraficoUnidade(unidadeId, usarFiltro) {
         type: 'bar',
         data: {
             labels: labels,
-            datasets: [{
-                label: 'Pontuação (%)',
-                data: notas,
-                backgroundColor: cores,
-                borderRadius: 6,
-                maxBarThickness: 48
-            }]
+            datasets: [
+                {
+                    type: 'bar',
+                    label: 'Pontuação (%)',
+                    data: notas,
+                    backgroundColor: cores,
+                    borderRadius: 6,
+                    maxBarThickness: 48,
+                    order: 2
+                },
+                {
+                    type: 'line',
+                    label: 'Tendência',
+                    data: linhaTendencia,
+                    borderColor: '#0d6efd',
+                    backgroundColor: '#0d6efd',
+                    borderWidth: 2.5,
+                    borderDash: [6, 4],
+                    pointRadius: 3.5,
+                    pointHoverRadius: 5,
+                    pointBackgroundColor: '#0d6efd',
+                    tension: 0.15,
+                    fill: false,
+                    order: 1
+                }
+            ]
         },
         options: {
             responsive: true,
             maintainAspectRatio: false,
+            layout: {
+                padding: {
+                    top: 22
+                }
+            },
             onHover: (event, elements) => {
-                event.native.target.style.cursor = elements.length > 0 ? 'pointer' : 'default';
+                event.native.target.style.cursor = (elements.length > 0 && elements[0].datasetIndex === 0) ? 'pointer' : 'default';
             },
             onClick: (event, elements) => {
-                if (elements.length > 0) {
+                if (elements.length > 0 && elements[0].datasetIndex === 0) {
                     const idx = elements[0].index;
                     const itemClicado = data.itens[idx];
                     if (itemClicado && itemClicado.url) {
@@ -367,7 +432,15 @@ async function carregarGraficoUnidade(unidadeId, usarFiltro) {
                 }
             },
             plugins: {
-                legend: { display: false },
+                legend: {
+                    display: true,
+                    position: 'top',
+                    align: 'end',
+                    labels: {
+                        boxWidth: 14,
+                        font: { size: 12 }
+                    }
+                },
                 tooltip: {
                     callbacks: {
                         title: (items) => {
@@ -378,6 +451,9 @@ async function carregarGraficoUnidade(unidadeId, usarFiltro) {
                         label: (context) => {
                             const idx = context.dataIndex;
                             const item = data.itens[idx];
+                            if (context.datasetIndex === 1) {
+                                return `Tendência: ${context.parsed.y.toFixed(1)}%`;
+                            }
                             return [
                                 `Nota: ${item.nota.toFixed(1)}%`,
                                 `Avaliador: ${item.avaliador}`,
@@ -396,7 +472,8 @@ async function carregarGraficoUnidade(unidadeId, usarFiltro) {
                     }
                 }
             }
-        }
+        },
+        plugins: [pluginValoresBarra]
     });
 }
 
