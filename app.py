@@ -4,16 +4,14 @@ import base64
 import uuid
 import json
 import zipfile
-import base64
-import uuid
 from datetime import datetime, date, timedelta
 from functools import wraps
+from collections import defaultdict
 from dotenv import load_dotenv
 from flask import Flask, render_template, request, redirect, url_for, flash, abort, jsonify, send_file
 import openpyxl
 from openpyxl.styles import Font, PatternFill, Alignment
 from flask_login import LoginManager, login_user, logout_user, login_required, current_user
-from collections import defaultdict
 from models import (
     db, Unidade, EquipeGestao, Usuario, Setor, Pergunta, UnidadeSetor, UnidadePergunta,
     Inspecao, RespostaInspecao, ComentarioSetor, FotoApontamento,
@@ -69,6 +67,11 @@ def modulo_required(flag_attr):
 
 def inicializar_banco():
     db.create_all()
+    db.session.execute(
+        db.text("ALTER TABLE inspecoes ADD COLUMN IF NOT EXISTS status VARCHAR(20) NOT NULL DEFAULT 'finalizada';")
+    )
+    db.session.commit()
+
     if not Unidade.query.first():
         db.session.add(Unidade(nome="AE Santo Amaro"))
         db.session.flush()
@@ -96,9 +99,11 @@ def inicializar_banco():
 with app.app_context():
     inicializar_banco()
 
+
 @app.route("/health")
 def health_check():
     return {"status": "ok"}, 200
+
 
 @app.route("/login", methods=["GET", "POST"])
 def login():
@@ -139,9 +144,12 @@ def dashboard():
     total_usuarios = Usuario.query.filter_by(ativo=True).count()
 
     if ids_permitidos is None:
-        total_inspecoes = Inspecao.query.count()
+        total_inspecoes = Inspecao.query.filter_by(status="finalizada").count()
     else:
-        total_inspecoes = Inspecao.query.filter(Inspecao.unidade_id.in_(ids_permitidos)).count() if ids_permitidos else 0
+        total_inspecoes = (
+            Inspecao.query.filter(Inspecao.unidade_id.in_(ids_permitidos), Inspecao.status == "finalizada").count()
+            if ids_permitidos else 0
+        )
 
     hoje = date.today()
     meses_pt = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"]
@@ -152,13 +160,16 @@ def dashboard():
     grafico_medias = []
 
     for u in unidades_ativas:
-        insps_u = Inspecao.query.filter_by(unidade_id=u.id).order_by(Inspecao.data_inspecao.desc(), Inspecao.id.desc()).all()
+        insps_u = (
+            Inspecao.query.filter_by(unidade_id=u.id, status="finalizada")
+            .order_by(Inspecao.data_inspecao.desc(), Inspecao.id.desc())
+            .all()
+        )
         media_u = round(sum(i.nota_geral for i in insps_u) / len(insps_u), 1) if insps_u else 0.0
 
         grafico_labels.append(u.nome)
         grafico_medias.append(media_u)
 
-        # Verifica se já existe inspeção no mês/ano atual
         insp_mes = next(
             (i for i in insps_u if i.data_inspecao.month == hoje.month and i.data_inspecao.year == hoje.year),
             None
@@ -302,6 +313,7 @@ def api_inspecoes_unidade(unidade_id):
     inspecoes = (
         Inspecao.query.filter(
             Inspecao.unidade_id == unidade_id,
+            Inspecao.status == "finalizada",
             Inspecao.data_inspecao >= data_inicio,
             Inspecao.data_inspecao <= data_fim,
         )
@@ -407,7 +419,6 @@ def editar_usuario(user_id):
     tipo_vinculo = request.form.get("tipo_vinculo", "responsavel")
     is_admin = "is_admin" in request.form
 
-    # Impede que o próprio admin remova o próprio status de administrador
     if usuario.id == current_user.id:
         is_admin = True
 
@@ -464,9 +475,173 @@ def toggle_usuario(user_id):
     return redirect(url_for("gestao_usuarios"))
 
 
-# --- DEMAIS ROTAS DO SISTEMA ---
+# --- MÓDULO: REALIZAR, RASCUNHO E EDITAR INSPEÇÃO ---
 
-# --- MÓDULO: REALIZAR E VISUALIZAR INSPEÇÃO ---
+def _montar_estrutura_formulario(unidade_id):
+    setores_desativados = {
+        cfg.setor_id for cfg in UnidadeSetor.query.filter_by(unidade_id=unidade_id, aplicavel=False).all()
+    }
+    perguntas_desativadas = {
+        cfg.pergunta_id for cfg in UnidadePergunta.query.filter_by(unidade_id=unidade_id, aplicavel=False).all()
+    }
+
+    setores_db = Setor.query.filter_by(ativo=True).order_by(Setor.ordem.asc(), Setor.id.asc()).all()
+    estrutura_formulario = []
+
+    for s in setores_db:
+        if s.id in setores_desativados:
+            continue
+        itens_validos = [p for p in s.perguntas if p.ativa and p.id not in perguntas_desativadas]
+        if not itens_validos:
+            continue
+
+        categorias_agrupadas = []
+        mapa_cat = {}
+        for p in itens_validos:
+            if p.categoria not in mapa_cat:
+                grupo = {"nome": p.categoria, "perguntas": []}
+                mapa_cat[p.categoria] = grupo
+                categorias_agrupadas.append(grupo)
+            mapa_cat[p.categoria]["perguntas"].append(p)
+
+        estrutura_formulario.append({
+            "setor": s,
+            "categorias": categorias_agrupadas,
+            "total_itens": len(itens_validos),
+        })
+    return estrutura_formulario, setores_desativados, perguntas_desativadas
+
+
+def _buscar_inspecao_no_mes(unidade_id, data_ref, status_alvo="finalizada", ignorar_id=None):
+    q = Inspecao.query.filter(
+        Inspecao.unidade_id == unidade_id,
+        Inspecao.status == status_alvo,
+        db.extract("year", Inspecao.data_inspecao) == data_ref.year,
+        db.extract("month", Inspecao.data_inspecao) == data_ref.month,
+    )
+    if ignorar_id:
+        q = q.filter(Inspecao.id != ignorar_id)
+    return q.first()
+
+
+def _gravar_dados_inspecao(inspecao_obj, data_insp, observacoes_gerais, status_final):
+    inspecao_obj.data_inspecao = data_insp
+    inspecao_obj.observacoes_gerais = observacoes_gerais or None
+    inspecao_obj.status = status_final
+
+    _, setores_desativados, perguntas_desativadas = _montar_estrutura_formulario(inspecao_obj.unidade_id)
+    setores_ativos = (
+        Setor.query.filter(Setor.ativo.is_(True), ~Setor.id.in_(setores_desativados))
+        .order_by(Setor.ordem.asc(), Setor.id.asc())
+        .all()
+        if setores_desativados
+        else Setor.query.filter_by(ativo=True).order_by(Setor.ordem.asc(), Setor.id.asc()).all()
+    )
+
+    fotos_existentes_por_id = {}
+    for resp_antiga in inspecao_obj.respostas:
+        for ft in resp_antiga.fotos:
+            fotos_existentes_por_id[ft.id] = ft.caminho_arquivo
+
+    ComentarioSetor.query.filter_by(inspecao_id=inspecao_obj.id).delete()
+    RespostaInspecao.query.filter_by(inspecao_id=inspecao_obj.id).delete()
+    db.session.flush()
+
+    pasta_uploads = os.path.join(app.root_path, "static", "uploads", "inspecoes")
+    os.makedirs(pasta_uploads, exist_ok=True)
+
+    total_pontos_possiveis_geral = 0
+    total_pontos_obtidos_geral = 0
+
+    for setor in setores_ativos:
+        pontos_possiveis_setor = 0
+        pontos_obtidos_setor = 0
+        perguntas_setor = [p for p in setor.perguntas if p.ativa and p.id not in perguntas_desativadas]
+
+        for p in perguntas_setor:
+            resp_raw = request.form.get(f"resp_{p.id}", "").strip().upper()
+            if resp_raw not in ("SIM", "NAO", "NA"):
+                resp = "PENDENTE" if status_final == "rascunho" else "NA"
+            else:
+                resp = resp_raw
+
+            obs_item = request.form.get(f"obs_{p.id}", "").strip()
+
+            if resp in ("NA", "PENDENTE"):
+                conforme = None
+                pontos_perdidos = 0
+            else:
+                conforme = (resp == p.resposta_conforme)
+                pontos_possiveis_setor += p.peso
+                total_pontos_possiveis_geral += p.peso
+                if conforme:
+                    pontos_obtidos_setor += p.peso
+                    total_pontos_obtidos_geral += p.peso
+                    pontos_perdidos = 0
+                else:
+                    pontos_perdidos = p.peso
+
+            resp_obj = RespostaInspecao(
+                inspecao_id=inspecao_obj.id,
+                pergunta_id=p.id,
+                resposta=resp,
+                conforme=conforme,
+                pontos_perdidos=pontos_perdidos,
+                observacao=obs_item if (conforme is False and obs_item) else None,
+            )
+            db.session.add(resp_obj)
+            db.session.flush()
+
+            if conforme is False:
+                ids_mantidos = request.form.getlist(f"fotos_existentes_{p.id}[]")
+                for fid_str in ids_mantidos:
+                    fid = int(fid_str)
+                    if fid in fotos_existentes_por_id:
+                        db.session.add(
+                            FotoApontamento(
+                                resposta_id=resp_obj.id,
+                                caminho_arquivo=fotos_existentes_por_id[fid],
+                            )
+                        )
+
+                fotos_b64 = request.form.getlist(f"fotos_item_{p.id}[]")
+                for b64_str in fotos_b64:
+                    if "," in b64_str:
+                        header, encoded = b64_str.split(",", 1)
+                        ext = "png" if "png" in header else "jpg"
+                        nome_arquivo = f"insp_{inspecao_obj.id}_p_{p.id}_{uuid.uuid4().hex[:8]}.{ext}"
+                        caminho_fisico = os.path.join(pasta_uploads, nome_arquivo)
+                        with open(caminho_fisico, "wb") as f_img:
+                            f_img.write(base64.b64decode(encoded))
+
+                        db.session.add(
+                            FotoApontamento(
+                                resposta_id=resp_obj.id,
+                                caminho_arquivo=f"uploads/inspecoes/{nome_arquivo}",
+                            )
+                        )
+
+        nota_setor = (
+            round((pontos_obtidos_setor / pontos_possiveis_setor) * 100, 1)
+            if pontos_possiveis_setor > 0
+            else 100.0
+        )
+        comentario_setor = request.form.get(f"comentario_setor_{setor.id}", "").strip()
+        db.session.add(
+            ComentarioSetor(
+                inspecao_id=inspecao_obj.id,
+                setor_id=setor.id,
+                nota_setor=nota_setor,
+                comentario=comentario_setor or None,
+            )
+        )
+
+    inspecao_obj.nota_geral = (
+        round((total_pontos_obtidos_geral / total_pontos_possiveis_geral) * 100, 1)
+        if total_pontos_possiveis_geral > 0
+        else 100.0
+    )
+
 
 @app.route("/inspecao/nova", methods=["GET", "POST"])
 @login_required
@@ -484,6 +659,8 @@ def realizar_inspecao():
 
     if request.method == "POST":
         unidade_id = request.form.get("unidade_id", type=int)
+        rascunho_id = request.form.get("rascunho_id", type=int)
+        acao = request.form.get("acao", "finalizar")
         data_str = request.form.get("data_inspecao", "").strip()
         observacoes_gerais = request.form.get("observacoes_gerais", "").strip()
 
@@ -495,174 +672,167 @@ def realizar_inspecao():
         except ValueError:
             data_insp = date.today()
 
-        # Carrega escopo aplicável desta unidade
-        setores_desativados = {
-            cfg.setor_id for cfg in UnidadeSetor.query.filter_by(unidade_id=unidade_id, aplicavel=False).all()
-        }
-        perguntas_desativadas = {
-            cfg.pergunta_id for cfg in UnidadePergunta.query.filter_by(unidade_id=unidade_id, aplicavel=False).all()
-        }
-
-        setores_ativos = (
-            Setor.query.filter(Setor.ativo.is_(True), ~Setor.id.in_(setores_desativados))
-            .order_by(Setor.ordem.asc(), Setor.id.asc())
-            .all()
-            if setores_desativados
-            else Setor.query.filter_by(ativo=True).order_by(Setor.ordem.asc(), Setor.id.asc()).all()
-        )
-
-        nova_inspecao = Inspecao(
-            unidade_id=unidade_id,
-            avaliador_id=current_user.id,
-            data_inspecao=data_insp,
-            nota_geral=100.0,
-            observacoes_gerais=observacoes_gerais or None,
-        )
-        db.session.add(nova_inspecao)
-        db.session.flush()
-
-        pasta_uploads = os.path.join(app.root_path, "static", "uploads", "inspecoes")
-        os.makedirs(pasta_uploads, exist_ok=True)
-
-        total_pontos_possiveis_geral = 0
-        total_pontos_obtidos_geral = 0
-
-        for setor in setores_ativos:
-            pontos_possiveis_setor = 0
-            pontos_obtidos_setor = 0
-
-            perguntas_setor = [
-                p for p in setor.perguntas if p.ativa and p.id not in perguntas_desativadas
-            ]
-
-            for p in perguntas_setor:
-                resp = request.form.get(f"resp_{p.id}", "NA").upper()
-                if resp not in ("SIM", "NAO", "NA"):
-                    resp = "NA"
-
-                obs_item = request.form.get(f"obs_{p.id}", "").strip()
-
-                if resp == "NA":
-                    conforme = None
-                    pontos_perdidos = 0
-                else:
-                    conforme = (resp == p.resposta_conforme)
-                    pontos_possiveis_setor += p.peso
-                    total_pontos_possiveis_geral += p.peso
-                    if conforme:
-                        pontos_obtidos_setor += p.peso
-                        total_pontos_obtidos_geral += p.peso
-                        pontos_perdidos = 0
-                    else:
-                        pontos_perdidos = p.peso
-
-                resp_obj = RespostaInspecao(
-                    inspecao_id=nova_inspecao.id,
-                    pergunta_id=p.id,
-                    resposta=resp,
-                    conforme=conforme,
-                    pontos_perdidos=pontos_perdidos,
-                    observacao=obs_item if (conforme is False and obs_item) else None,
-                )
-                db.session.add(resp_obj)
-                db.session.flush()
-
-                # Salva fotos marcadas (Base64) caso seja uma não conformidade
-                if conforme is False:
-                    fotos_b64 = request.form.getlist(f"fotos_item_{p.id}[]")
-                    for b64_str in fotos_b64:
-                        if "," in b64_str:
-                            header, encoded = b64_str.split(",", 1)
-                            ext = "png" if "png" in header else "jpg"
-                            nome_arquivo = f"insp_{nova_inspecao.id}_p_{p.id}_{uuid.uuid4().hex[:8]}.{ext}"
-                            caminho_fisico = os.path.join(pasta_uploads, nome_arquivo)
-                            with open(caminho_fisico, "wb") as f_img:
-                                f_img.write(base64.b64decode(encoded))
-
-                            db.session.add(
-                                FotoApontamento(
-                                    resposta_id=resp_obj.id,
-                                    caminho_arquivo=f"uploads/inspecoes/{nome_arquivo}",
-                                )
-                            )
-
-            nota_setor = (
-                round((pontos_obtidos_setor / pontos_possiveis_setor) * 100, 1)
-                if pontos_possiveis_setor > 0
-                else 100.0
+        insp_existente_mes = _buscar_inspecao_no_mes(unidade_id, data_insp, status_alvo="finalizada")
+        if insp_existente_mes:
+            flash(
+                f"A unidade '{insp_existente_mes.unidade.nome}' já possui uma inspeção finalizada em "
+                f"{data_insp.strftime('%m/%Y')}. Não é permitido duplicar inspeções no mesmo mês.",
+                "warning",
             )
-            comentario_setor = request.form.get(f"comentario_setor_{setor.id}", "").strip()
-            db.session.add(
-                ComentarioSetor(
-                    inspecao_id=nova_inspecao.id,
-                    setor_id=setor.id,
-                    nota_setor=nota_setor,
-                    comentario=comentario_setor or None,
-                )
+            return redirect(url_for("ver_inspecao", inspecao_id=insp_existente_mes.id))
+
+        status_db = "rascunho" if acao == "rascunho" else "finalizada"
+
+        inspecao_obj = None
+        if rascunho_id:
+            inspecao_obj = Inspecao.query.filter_by(id=rascunho_id, status="rascunho").first()
+
+        if not inspecao_obj:
+            inspecao_obj = Inspecao(
+                unidade_id=unidade_id,
+                avaliador_id=current_user.id,
+                data_inspecao=data_insp,
+                nota_geral=100.0,
+                status=status_db,
             )
+            db.session.add(inspecao_obj)
+            db.session.flush()
 
-        nova_inspecao.nota_geral = (
-            round((total_pontos_obtidos_geral / total_pontos_possiveis_geral) * 100, 1)
-            if total_pontos_possiveis_geral > 0
-            else 100.0
-        )
-
+        _gravar_dados_inspecao(inspecao_obj, data_insp, observacoes_gerais, status_db)
         db.session.commit()
-        flash(f"Inspeção finalizada com sucesso! Nota Geral: {nova_inspecao.nota_geral:.1f}%", "success")
-        return redirect(url_for("ver_inspecao", inspecao_id=nova_inspecao.id))
 
-    # GET: Carrega formulário conforme a unidade selecionada
-    unidade_sel_id = request.args.get("unidade_id", type=int)
+        if status_db == "rascunho":
+            flash("Rascunho salvo com sucesso! Você pode continuar esta inspeção a qualquer momento.", "info")
+            return redirect(url_for("realizar_inspecao", unidade_id=unidade_id, rascunho_id=inspecao_obj.id))
+
+        flash(f"Inspeção finalizada com sucesso! Nota Geral: {inspecao_obj.nota_geral:.1f}%", "success")
+        return redirect(url_for("ver_inspecao", inspecao_id=inspecao_obj.id))
+
+    query_rascunhos = Inspecao.query.filter_by(status="rascunho").order_by(Inspecao.criado_em.desc())
+    if ids_permitidos is not None:
+        query_rascunhos = query_rascunhos.filter(Inspecao.unidade_id.in_(ids_permitidos))
+    rascunhos_abertos = query_rascunhos.all()
+
+    rascunho_id = request.args.get("rascunho_id", type=int)
+    rascunho_atual = None
+    if rascunho_id:
+        rascunho_atual = Inspecao.query.filter_by(id=rascunho_id, status="rascunho").first()
+
+    unidade_sel_id = rascunho_atual.unidade_id if rascunho_atual else request.args.get("unidade_id", type=int)
     ids_validos = [u.id for u in unidades]
     if not unidade_sel_id or unidade_sel_id not in ids_validos:
         unidade_sel_id = unidades[0].id
 
-    setores_desativados = {
-        cfg.setor_id for cfg in UnidadeSetor.query.filter_by(unidade_id=unidade_sel_id, aplicavel=False).all()
-    }
-    perguntas_desativadas = {
-        cfg.pergunta_id for cfg in UnidadePergunta.query.filter_by(unidade_id=unidade_sel_id, aplicavel=False).all()
-    }
+    hoje = date.today()
+    inspecao_mes_existente = _buscar_inspecao_no_mes(unidade_sel_id, hoje, status_alvo="finalizada")
 
-    setores_db = Setor.query.filter_by(ativo=True).order_by(Setor.ordem.asc(), Setor.id.asc()).all()
-    estrutura_formulario = []
+    estrutura_formulario, _, _ = _montar_estrutura_formulario(unidade_sel_id)
 
-    for s in setores_db:
-        if s.id in setores_desativados:
-            continue
-        itens_validos = [p for p in s.perguntas if p.ativa and p.id not in perguntas_desativadas]
-        if not itens_validos:
-            continue
-
-        # Agrupa perguntas por categoria mantendo a ordem
-        categorias_agrupadas = []
-        mapa_cat = {}
-        for p in itens_validos:
-            if p.categoria not in mapa_cat:
-                grupo = {"nome": p.categoria, "perguntas": []}
-                mapa_cat[p.categoria] = grupo
-                categorias_agrupadas.append(grupo)
-            mapa_cat[p.categoria]["perguntas"].append(p)
-
-        estrutura_formulario.append({
-            "setor": s,
-            "categorias": categorias_agrupadas,
-            "total_itens": len(itens_validos),
-        })
+    respostas_pre = {}
+    comentarios_pre = {}
+    if rascunho_atual:
+        for r in rascunho_atual.respostas:
+            respostas_pre[r.pergunta_id] = {
+                "resposta": r.resposta,
+                "observacao": r.observacao or "",
+                "fotos": [{"id": f.id, "caminho": f.caminho_arquivo} for f in r.fotos],
+            }
+        for c in rascunho_atual.comentarios_setor:
+            comentarios_pre[c.setor_id] = c.comentario or ""
 
     return render_template(
         "realizar_inspecao.html",
         unidades=unidades,
         unidade_sel_id=unidade_sel_id,
         estrutura=estrutura_formulario,
-        hoje=date.today().strftime("%Y-%m-%d"),
+        hoje=rascunho_atual.data_inspecao.strftime("%Y-%m-%d") if rascunho_atual else hoje.strftime("%Y-%m-%d"),
+        rascunhos_abertos=rascunhos_abertos,
+        rascunho_atual=rascunho_atual,
+        inspecao_editando=None,
+        inspecao_mes_existente=inspecao_mes_existente,
+        respostas_pre=respostas_pre,
+        comentarios_pre=comentarios_pre,
     )
+
+
+@app.route("/inspecao/<int:inspecao_id>/editar", methods=["GET", "POST"])
+@login_required
+@admin_required
+def editar_inspecao_admin(inspecao_id):
+    inspecao = Inspecao.query.get_or_404(inspecao_id)
+    unidades = Unidade.query.filter_by(ativa=True).order_by(Unidade.nome.asc()).all()
+
+    if request.method == "POST":
+        data_str = request.form.get("data_inspecao", "").strip()
+        observacoes_gerais = request.form.get("observacoes_gerais", "").strip()
+        try:
+            data_insp = datetime.strptime(data_str, "%Y-%m-%d").date() if data_str else inspecao.data_inspecao
+        except ValueError:
+            data_insp = inspecao.data_inspecao
+
+        duplicada = _buscar_inspecao_no_mes(
+            inspecao.unidade_id, data_insp, status_alvo="finalizada", ignorar_id=inspecao.id
+        )
+        if duplicada:
+            flash(
+                f"Já existe outra inspeção finalizada para '{inspecao.unidade.nome}' em {data_insp.strftime('%m/%Y')}.",
+                "warning",
+            )
+            return redirect(url_for("editar_inspecao_admin", inspecao_id=inspecao.id))
+
+        _gravar_dados_inspecao(inspecao, data_insp, observacoes_gerais, "finalizada")
+        db.session.commit()
+        flash(f"Inspeção #{inspecao.id} atualizada pelo Administrador! Nova nota: {inspecao.nota_geral:.1f}%", "success")
+        return redirect(url_for("ver_inspecao", inspecao_id=inspecao.id))
+
+    estrutura_formulario, _, _ = _montar_estrutura_formulario(inspecao.unidade_id)
+    respostas_pre = {}
+    comentarios_pre = {}
+    for r in inspecao.respostas:
+        respostas_pre[r.pergunta_id] = {
+            "resposta": r.resposta,
+            "observacao": r.observacao or "",
+            "fotos": [{"id": f.id, "caminho": f.caminho_arquivo} for f in r.fotos],
+        }
+    for c in inspecao.comentarios_setor:
+        comentarios_pre[c.setor_id] = c.comentario or ""
+
+    return render_template(
+        "realizar_inspecao.html",
+        unidades=unidades,
+        unidade_sel_id=inspecao.unidade_id,
+        estrutura=estrutura_formulario,
+        hoje=inspecao.data_inspecao.strftime("%Y-%m-%d"),
+        rascunhos_abertos=[],
+        rascunho_atual=None,
+        inspecao_editando=inspecao,
+        inspecao_mes_existente=None,
+        respostas_pre=respostas_pre,
+        comentarios_pre=comentarios_pre,
+    )
+
+
+@app.route("/inspecao/rascunho/<int:rascunho_id>/excluir", methods=["POST"])
+@login_required
+@modulo_required("pode_realizar_inspecao")
+def excluir_rascunho(rascunho_id):
+    rascunho = Inspecao.query.filter_by(id=rascunho_id, status="rascunho").first_or_404()
+    ids_permitidos = current_user.unidades_permitidas_ids()
+    if ids_permitidos is not None and rascunho.unidade_id not in ids_permitidos:
+        abort(403)
+    db.session.delete(rascunho)
+    db.session.commit()
+    flash("Rascunho descartado com sucesso.", "info")
+    return redirect(url_for("realizar_inspecao"))
 
 
 @app.route("/inspecao/<int:inspecao_id>")
 @login_required
 def ver_inspecao(inspecao_id):
     inspecao = Inspecao.query.get_or_404(inspecao_id)
+    if inspecao.status == "rascunho":
+        return redirect(url_for("realizar_inspecao", rascunho_id=inspecao.id))
+
     ids_permitidos = current_user.unidades_permitidas_ids()
     if ids_permitidos is not None and inspecao.unidade_id not in ids_permitidos:
         abort(403)
@@ -688,7 +858,6 @@ def configurar_formulario():
     if not unidade_sel_id and unidades:
         unidade_sel_id = unidades[0].id
 
-    # Mapa de setores e perguntas aplicáveis para a unidade selecionada (padrão = True)
     mapa_setores_unidade = {s.id: True for s in setores}
     mapa_perguntas_unidade = {p.id: True for s in setores for p in s.perguntas}
 
@@ -829,6 +998,7 @@ def toggle_pergunta(pergunta_id):
     flash(f"Item {'ativado' if pergunta.ativa else 'desativado'}.", "info")
     return redirect(url_for("configurar_formulario", setor_aberto=pergunta.setor_id))
 
+
 @app.route("/formulario/salvar-lote", methods=["POST"])
 @login_required
 @modulo_required("acesso_formulario")
@@ -836,11 +1006,9 @@ def salvar_formulario_lote():
     setores_ativos_ids = {int(sid) for sid in request.form.getlist("setores_ativos[]")}
     perguntas_ativas_ids = {int(pid) for pid in request.form.getlist("perguntas_ativas[]")}
 
-    # Atualiza status dos setores
     for setor in Setor.query.all():
         setor.ativo = (setor.id in setores_ativos_ids)
 
-    # Atualiza todos os itens enviados em lote
     for pergunta in Pergunta.query.all():
         pid = pergunta.id
         categoria = request.form.get(f"categoria_{pid}")
@@ -862,7 +1030,6 @@ def salvar_formulario_lote():
     db.session.commit()
     flash("Todas as alterações do formulário foram salvas com sucesso!", "success")
     return redirect(url_for("configurar_formulario"))
-
 
 
 # --- MÓDULO: RELATÓRIOS, INDICADORES E EXPORTAÇÃO ---
@@ -893,6 +1060,7 @@ def _filtrar_inspecoes_usuario():
         data_fim = hoje
 
     query_insp = Inspecao.query.filter(
+        Inspecao.status == "finalizada",
         Inspecao.data_inspecao >= data_inicio,
         Inspecao.data_inspecao <= data_fim,
     )
@@ -978,6 +1146,7 @@ def relatorios():
         ranking_unidades=ranking_unidades,
     )
 
+
 @app.route("/relatorios/exportar-excel")
 @login_required
 @modulo_required("acesso_relatorios")
@@ -988,7 +1157,6 @@ def exportar_relatorios_excel():
     header_fill = PatternFill(start_color="1F4E78", end_color="1F4E78", fill_type="solid")
     header_font = Font(color="FFFFFF", bold=True)
 
-    # Aba 1: Histórico de Inspeções
     ws1 = wb.active
     ws1.title = "Inspeções Realizadas"
     cabecalho1 = ["ID", "Data", "Unidade", "Avaliador", "Cargo", "Nota Geral (%)", "Qtd. Não Conformidades", "Considerações Gerais"]
@@ -999,7 +1167,6 @@ def exportar_relatorios_excel():
         cell.font = header_font
         cell.alignment = Alignment(horizontal="center", vertical="center")
 
-    # Aba 2: Apontamentos de Não Conformidade
     ws2 = wb.create_sheet(title="Não Conformidades")
     cabecalho2 = ["ID Inspeção", "Data", "Unidade", "Setor", "Categoria", "Item / Pergunta", "Peso", "Resposta", "Descrição do Apontamento", "Qtd. Fotos"]
     ws2.append(cabecalho2)
@@ -1036,7 +1203,6 @@ def exportar_relatorios_excel():
                 len(nc.fotos),
             ])
 
-    # Ajusta largura automática das colunas
     for ws in (ws1, ws2):
         for col in ws.columns:
             max_len = max(len(str(cell.value or "")) for cell in col)
@@ -1091,6 +1257,7 @@ def configuracoes():
 
     return render_template("configuracoes.html")
 
+
 # --- MÓDULO: BACKUP COMPLETO E RESTAURAÇÃO (.ZIP) ---
 
 @app.route("/configuracoes/backup/exportar")
@@ -1098,7 +1265,7 @@ def configuracoes():
 @admin_required
 def exportar_backup_completo():
     dados_backup = {
-        "versao": "1.0",
+        "versao": "1.1",
         "gerado_em": datetime.now().isoformat(),
         "unidades": [
             {"id": u.id, "nome": u.nome, "ativa": u.ativa}
@@ -1161,6 +1328,7 @@ def exportar_backup_completo():
                 "data_inspecao": i.data_inspecao.isoformat(),
                 "nota_geral": i.nota_geral,
                 "observacoes_gerais": i.observacoes_gerais,
+                "status": i.status,
             }
             for i in Inspecao.query.order_by(Inspecao.id).all()
         ],
@@ -1230,7 +1398,6 @@ def restaurar_backup_completo():
 
             dados = json.loads(zf.read("backup.json").decode("utf-8"))
 
-            # 1. Limpa tabelas atuais na ordem inversa das chaves estrangeiras
             FotoApontamento.query.delete()
             ComentarioSetor.query.delete()
             RespostaInspecao.query.delete()
@@ -1249,7 +1416,6 @@ def restaurar_backup_completo():
             Unidade.query.delete()
             db.session.flush()
 
-            # 2. Restaura Unidades e Equipe de Gestão
             mapa_unidades = {}
             for u in dados.get("unidades", []):
                 obj_u = Unidade(id=u["id"], nome=u["nome"], ativa=u["ativa"])
@@ -1260,7 +1426,6 @@ def restaurar_backup_completo():
             for g in dados.get("equipe_gestao", []):
                 db.session.add(EquipeGestao(id=g["id"], unidade_id=g["unidade_id"], nome=g["nome"], email=g["email"]))
 
-            # 3. Restaura Usuários e vínculos
             for usr in dados.get("usuarios", []):
                 obj_usr = Usuario(
                     id=usr["id"],
@@ -1284,7 +1449,6 @@ def restaurar_backup_completo():
                 db.session.add(obj_usr)
             db.session.flush()
 
-            # 4. Restaura Setores, Perguntas e Escopos por Unidade
             for s in dados.get("setores", []):
                 db.session.add(Setor(id=s["id"], nome=s["nome"], ordem=s["ordem"], ativo=s["ativo"]))
             db.session.flush()
@@ -1317,7 +1481,6 @@ def restaurar_backup_completo():
                 )
             db.session.flush()
 
-            # 5. Restaura Inspeções, Respostas, Comentários e Fotos
             for i in dados.get("inspecoes", []):
                 db.session.add(
                     Inspecao(
@@ -1327,6 +1490,7 @@ def restaurar_backup_completo():
                         data_inspecao=date.fromisoformat(i["data_inspecao"]),
                         nota_geral=i["nota_geral"],
                         observacoes_gerais=i.get("observacoes_gerais"),
+                        status=i.get("status", "finalizada"),
                     )
                 )
             db.session.flush()
@@ -1363,7 +1527,6 @@ def restaurar_backup_completo():
 
             db.session.commit()
 
-            # 6. Atualiza as sequências (SERIAL) do PostgreSQL para evitar colisão de IDs futuros
             tabelas_seq = [
                 "unidades", "equipe_gestao", "usuarios", "setores", "perguntas",
                 "unidade_setores", "unidade_perguntas", "inspecoes",
@@ -1375,7 +1538,6 @@ def restaurar_backup_completo():
                 )
             db.session.commit()
 
-            # 7. Extrai todas as imagens de volta para static/uploads/inspecoes/
             pasta_static = os.path.join(app.root_path, "static")
             os.makedirs(os.path.join(pasta_static, "uploads", "inspecoes"), exist_ok=True)
             for item_zip in zf.namelist():

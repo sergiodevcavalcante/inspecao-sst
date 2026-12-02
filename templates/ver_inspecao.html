@@ -5,13 +5,20 @@
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
     <div>
         <a href="{{ url_for('dashboard') }}" class="text-decoration-none small text-muted">
-            <i class="bi bi-arrow-left me-1"></i> Voltar ao Painel
+            <i class="bi bi-arrow-left me-1"></i> Voltar
         </a>
         <h3 class="fw-bold mb-0 mt-1">{{ inspecao.unidade.nome }} — Inspeção #{{ inspecao.id }}</h3>
     </div>
-    <button type="button" class="btn btn-outline-dark btn-sm" onclick="window.print()">
-        <i class="bi bi-printer me-1"></i> Imprimir / Salvar PDF
-    </button>
+    <div class="d-flex align-items-center gap-2">
+        {% if current_user.is_admin %}
+        <a href="{{ url_for('editar_inspecao_admin', inspecao_id=inspecao.id) }}" class="btn btn-warning btn-sm fw-semibold">
+            <i class="bi bi-pencil-square me-1"></i> Editar Inspeção (Admin)
+        </a>
+        {% endif %}
+        <button type="button" class="btn btn-outline-dark btn-sm" onclick="window.print()">
+            <i class="bi bi-printer me-1"></i> Imprimir / Salvar PDF
+        </button>
+    </div>
 </div>
 
 <!-- Cabeçalho de Resumo -->

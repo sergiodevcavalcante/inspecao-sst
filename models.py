@@ -153,6 +153,7 @@ class Inspecao(db.Model):
     data_inspecao = db.Column(db.Date, nullable=False)
     nota_geral = db.Column(db.Float, nullable=False, default=0.0)
     observacoes_gerais = db.Column(db.Text, nullable=True)
+    status = db.Column(db.String(20), nullable=False, default="finalizada")  # rascunho | finalizada
     criado_em = db.Column(db.DateTime, default=datetime.utcnow)
 
     avaliador = db.relationship("Usuario", foreign_keys=[avaliador_id])
